@@ -1,0 +1,2458 @@
+const $ = id => document.getElementById(id);
+const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
+const WEB_UI_VERSION = '0.1.18';
+const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
+// De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
+const outputSlots = [4,6,7,5];
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bit = (mask, i) => !!(mask & (1 << i));
+let refreshing = false, acting = false, failures = 0, noticeTimer, nodesFresh = false;
+let gatewayFeedbackTimer;
+const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0};
+const appearanceKey='hermeshDeviceAppearanceV1';
+const dashboardKey='hermeshDeviceDashboardV1';
+const installationKey='hermeshInstallationId';
+const dailySeenKey='hermeshDailyReportSeen';
+let dailySelected=0, dailyRequest=0;
+let gatewaySettings={gatewayName:'Hermesh',tempUnit:'C',...appearanceDefaults};
+let deviceAppearance=readPreference(appearanceKey);
+let settings={...gatewaySettings,...deviceAppearance}, lastNodes=[];
+let historyNode=null, historyHours=1, historyRequest=0, historyData=null;
+let dashboardLayout=[], dashboardReady=false, dashboardEditing=false, dashboardDirty=false;
+let dashboardDrag=null, dashboardLoading=false, legacyDashboard=null;
+let climateFavoriteBusy=false;
+let favoriteOrder=[];
+const pairSearch={starting:false,active:false,endAt:0,timer:0,revision:0};
+let dashboardGroups=[];
+const groupPending=new Map();
+let automationData=null, automationEditing=false, automationLoad=0, automationSignature='', managementPage='';
+let thermostatData=null, thermostatEditing=false;
+let thermostatEditorLoad=0;
+const thermostatBusy=new Set();
+const thermostatDrags=new Map(), thermostatPreviews=new Map();
+const thermostatStepTimers=new Map();
+const thermostatStepDelay=500;
+const pulseWindows=new Map();
+const outputCommands=new Map();
+let commandRefreshTimer=0;
+const outputKey=(node,index)=>node+':'+index;
+function watchCommands(nodes) {
+  const now=Date.now();
+  for(const [key,command] of outputCommands) {
+    if(command.status!=='pending') {
+      if(now-command.finished>6000) outputCommands.delete(key);
+      continue;
+    }
+    const n=nodes.find(item=>Number(item.nodeId)===command.node);
+    const seq=n?.outputSequence?.[command.index];
+    const mask=1<<command.index;
+    if(seq===command.sequence && n?.outputConfirmedMask&mask) command.status='confirmed';
+    else if(seq===command.sequence && n?.outputFailedMask&mask) command.status='failed';
+    else if(seq!=null && seq!==command.sequence) command.status='failed';
+    else if(now-command.started>12000) command.status='failed';
+    if(command.status!=='pending') {
+      command.finished=now;
+      gatewayFeedback(command.status==='confirmed'?'Schakeling bevestigd':'Geen bevestiging van node',command.status==='failed');
+    }
+  }
+  if([...outputCommands.values()].some(c=>c.status==='pending')) {
+    if(!commandRefreshTimer) commandRefreshTimer=setTimeout(()=>{commandRefreshTimer=0;refresh();},900);
+  } else if(commandRefreshTimer) { clearTimeout(commandRefreshTimer); commandRefreshTimer=0; }
+  for(const [id,group] of groupPending) {
+    let confirmed=0,failed=false;
+    for(const member of group.members) {
+      const n=nodes.find(item=>Number(item.nodeId)===member.node);
+      const seq=n?.outputSequence?.[member.index];
+      const mask=1<<member.index;
+      if(seq!=null && seq!==member.previous) {
+        if(bit(n.outputFailedMask,member.index)) failed=true;
+        else if(bit(n.outputConfirmedMask,member.index)) confirmed++;
+      }
+    }
+    if(confirmed===group.members.length || failed || now-group.started>30000) {
+      groupPending.delete(id);
+      gatewayFeedback(confirmed===group.members.length?'Groep bevestigd':'Groep niet volledig bevestigd',confirmed!==group.members.length);
+    }
+  }
+  if(groupPending.size && !commandRefreshTimer) commandRefreshTimer=setTimeout(()=>{commandRefreshTimer=0;refresh();},900);
+}
+let inlineSelectId=0;
+let isAdmin=false, latestSystemInfo=null, latestUpdateStatus=null;
+// Alleen de stylingkeuzelijsten blijven als zwevende menu's werken.
+function placeMenuPanel(anchor, panel, preferredWidth, heightLimit) {
+  const r=anchor.getBoundingClientRect();
+  const margin=10, gap=5, topLimit=Math.max(margin,document.querySelector('body > header')?.getBoundingClientRect().bottom || 0)+gap;
+  const bottomLimit=window.innerHeight-margin;
+  const width=Math.min(preferredWidth,Math.max(1,window.innerWidth-2*margin));
+  const left=Math.max(margin,Math.min(r.left,window.innerWidth-margin-width));
+  panel.style.width=width+'px';
+  panel.style.left=left+'px';
+
+  const wanted=Math.min(panel.scrollHeight,heightLimit);
+  const below=Math.max(0,bottomLimit-r.bottom-gap);
+  const above=Math.max(0,r.top-gap-topLimit);
+  const up=below<wanted && above>below;
+  const room=up?above:below;
+  const height=Math.min(wanted,room);
+  panel.style.maxHeight=Math.max(1,height)+'px';
+  panel.style.top=(up?r.top-gap-height:r.bottom+gap)+'px';
+  panel.dataset.positioned='1';
+}
+let menuPositionFrame=0;
+function positionOpenMenus() {
+  menuPositionFrame=0;
+  for(const box of document.querySelectorAll('.inline-select.is-open')) {
+    const anchor=box.querySelector('.inline-select-trigger');
+    placeMenuPanel(anchor,box.querySelector('.inline-select-options'),Math.max(170,anchor.getBoundingClientRect().width),250);
+  }
+}
+function scheduleMenuPositions() {
+  if(!menuPositionFrame) menuPositionFrame=requestAnimationFrame(positionOpenMenus);
+}
+window.addEventListener('resize',scheduleMenuPositions);
+window.addEventListener('scroll',scheduleMenuPositions,true);
+function closeInlineSelects(except=null) {
+  for(const box of document.querySelectorAll('.inline-select.is-open')) {
+    if(box===except) continue;
+    box.classList.remove('is-open');
+    box.querySelector('.inline-select-trigger').setAttribute('aria-expanded','false');
+    box.querySelector('.inline-select-options').hidden=true;
+  }
+}
+function syncInlineSelect(select) {
+  if(select.multiple || select.size>1) return;
+  let box=select._inlineSelect;
+  if(!box || !box.isConnected) {
+    box=document.createElement('span'); box.className='inline-select';
+    const id='inline-select-'+(++inlineSelectId);
+    box.innerHTML=`<button type="button" class="inline-select-trigger" aria-expanded="false" aria-controls="${id}"><span class="inline-select-value"></span><span class="inline-select-chevron" aria-hidden="true">⌄</span></button><span class="inline-select-options" id="${id}" hidden></span>`;
+    select.classList.add('inline-native-select'); select.tabIndex=-1; select.setAttribute('aria-hidden','true');
+    select.insertAdjacentElement('afterend',box); select._inlineSelect=box;
+  }
+  const trigger=box.querySelector('.inline-select-trigger'), options=box.querySelector('.inline-select-options');
+  const label=select.getAttribute('aria-label') || Array.from(select.labels||[])[0] &&
+    Array.from(select.labels[0].childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim() || 'Keuze';
+  const signature=JSON.stringify(Array.from(select.options,o=>[o.text,o.disabled]));
+  if(options._signature!==signature) {
+    options.replaceChildren(); options._signature=signature;
+    Array.from(select.options,(o,i)=>{
+      const b=document.createElement('button'); b.type='button'; b.className='inline-select-option';
+      b.dataset.optionIndex=String(i); b.textContent=o.text; options.append(b);
+    });
+  }
+  const selected=select.selectedOptions[0];
+  const value=selected?.text || 'Kies een optie';
+  const valueEl=trigger.querySelector('.inline-select-value');
+  if(valueEl.textContent!==value) valueEl.textContent=value;
+  trigger.setAttribute('aria-label',label+': '+value); trigger.disabled=select.disabled;
+  for(const b of options.children) {
+    const o=select.options[Number(b.dataset.optionIndex)];
+    b.disabled=select.disabled || o.disabled;
+    b.setAttribute('aria-pressed',String(o.selected));
+  }
+  if(select.disabled && box.classList.contains('is-open')) closeInlineSelects();
+}
+function syncInlineSelects() { for(const select of document.querySelectorAll('select')) syncInlineSelect(select); }
+document.addEventListener('click',e=>{
+  const box=e.target.closest('.inline-select');
+  if(!box) { closeInlineSelects(); return; }
+  const select=box.previousElementSibling;
+  if(!select || select.tagName!=='SELECT') return;
+  const option=e.target.closest('.inline-select-option');
+  if(option) {
+    e.preventDefault(); if(option.disabled) return;
+    const changed=select.selectedIndex!==Number(option.dataset.optionIndex);
+    select.selectedIndex=Number(option.dataset.optionIndex); syncInlineSelect(select);
+    closeInlineSelects(); box.querySelector('.inline-select-trigger').focus();
+    if(changed) {
+      select.dispatchEvent(new Event('input',{bubbles:true}));
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  } else if(e.target.closest('.inline-select-trigger')) {
+    e.preventDefault(); syncInlineSelect(select);
+    const open=!box.classList.contains('is-open'); closeInlineSelects(box);
+    box.classList.toggle('is-open',open);
+    box.querySelector('.inline-select-trigger').setAttribute('aria-expanded',String(open));
+    box.querySelector('.inline-select-options').hidden=!open;
+    if(open) positionOpenMenus();
+    else delete box.querySelector('.inline-select-options').dataset.positioned;
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape') {
+    const box=e.target.closest('.inline-select.is-open');
+    if(box) { e.preventDefault(); closeInlineSelects(); box.querySelector('.inline-select-trigger').focus(); }
+  }
+});
+document.addEventListener('focusin',e=>{
+  if(!e.target.closest('.inline-select.is-open')) closeInlineSelects();
+});
+document.addEventListener('invalid',e=>{
+  if(e.target.matches('select.inline-native-select')) {
+    e.preventDefault(); const box=e.target._inlineSelect;
+    closeInlineSelects(box); box.classList.add('is-open');
+    box.querySelector('.inline-select-trigger').setAttribute('aria-expanded','true');
+    box.querySelector('.inline-select-options').hidden=false; positionOpenMenus(); box.querySelector('.inline-select-trigger').focus({preventScroll:true});
+  }
+},true);
+new MutationObserver(records=>{
+  if(records.some(r=>r.target.nodeType===1 && r.target.closest('select') ||
+    Array.from(r.addedNodes).some(n=>n.nodeType===1 && (n.matches('select') || n.querySelector('select'))))) syncInlineSelects();
+}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','selected']});
+syncInlineSelects();
+const favoriteId=(node,slot)=>'io-'+node+'-'+slot;
+const isIoFavorite=id=>/^io-\d+-[0-7]$/.test(id);
+const isGroupFavorite=id=>/^group-\d+$/.test(id);
+const isDashboardCard=id=>id==='favorites' || /^(climate-\d+|thermostat-[1-4])$/.test(id);
+const ioIsFavorite=(node,slot)=>favoriteOrder.includes(favoriteId(node,slot));
+function readPreference(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch(_) { return null; }
+}
+function writePreference(key,value) {
+  try { localStorage.setItem(key,JSON.stringify(value)); return true; } catch(_) { return false; }
+}
+function clearInstallationPreferences() {
+  try {
+    for(const key of [appearanceKey,dashboardKey,installationKey,dailySeenKey,
+      'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
+  } catch(_) {}
+}
+try {
+  const saved=Number(localStorage.getItem('hermeshClimateHours'));
+  if([1,4,12,24].includes(saved)) historyHours=saved;
+} catch(_) {}
+function setAppearance(s) {
+  const d=document.documentElement.dataset;
+  d.theme=s.theme; d.accent=s.accent; d.density=s.density; d.corners=s.corners; d.cardStyle=s.cardStyle;
+  d.background=s.background||'solid';
+  const transparency=Math.max(0,Math.min(60,Number(s.transparency)||0));
+  document.documentElement.style.setProperty('--hm-card-opacity',(100-transparency)+'%');
+  $('transparency-value').textContent=transparency+'%';
+  $('setting-transparency').setAttribute('aria-valuetext',transparency+' procent');
+}
+function appearanceValues() {
+  return {theme:$('setting-theme').value,accent:$('setting-accent').value,density:$('setting-density').value,
+    corners:$('setting-corners').value,cardStyle:$('setting-cards').value,
+    background:$('setting-background').value,transparency:Number($('setting-transparency').value)};
+}
+function displayPreferences(values) {
+  return {
+    ...Object.fromEntries(Object.keys(appearanceDefaults).map(key=>[key,values[key]??appearanceDefaults[key]])),
+    tempUnit:values.tempUnit==='F'?'F':'C'
+  };
+}
+function applyDisplaySettings() {
+  settings={...gatewaySettings,...displayPreferences(deviceAppearance || gatewaySettings)};
+  $('gateway-home').textContent=settings.gatewayName;
+  setAppearance(settings);
+  syncInlineSelects();
+  renderDashboard(lastNodes);
+  if(thermostatData) renderThermostatList();
+  if(historyData) drawHistory();
+}
+function syncAppearanceFields(values) {
+  $('setting-theme').value=values.theme;
+  $('setting-unit').value=values.tempUnit;
+  $('setting-accent').value=values.accent;
+  $('setting-density').value=values.density;
+  $('setting-corners').value=values.corners;
+  $('setting-cards').value=values.cardStyle;
+  $('setting-background').value=values.background;
+  $('setting-transparency').value=values.transparency;
+}
+function applyGatewaySettings(s,syncName=false) {
+  if(s.installationId) {
+    const previous=readPreference(installationKey);
+    if(previous && previous!==s.installationId) {
+      clearInstallationPreferences();
+      writePreference(installationKey,s.installationId);
+      location.reload();
+      return;
+    }
+    writePreference(installationKey,s.installationId);
+  }
+  gatewaySettings={...gatewaySettings,...s};
+  $('install-reset-panel').hidden=!isAdmin || !gatewaySettings.installationId;
+  if(syncName) $('setting-name').value=gatewaySettings.gatewayName;
+  if(!deviceAppearance) {
+    deviceAppearance=displayPreferences(gatewaySettings);
+    writePreference(appearanceKey,deviceAppearance);
+    syncAppearanceFields(deviceAppearance);
+  }
+  applyDisplaySettings();
+}
+function saveDeviceAppearance() {
+  deviceAppearance={...appearanceValues(),tempUnit:$('setting-unit').value};
+  const saved=writePreference(appearanceKey,deviceAppearance);
+  applyDisplaySettings();
+  $('appearance-save-status').textContent=saved?'Opgeslagen op dit toestel.':'Dit toestel kan het uiterlijk niet opslaan.';
+}
+async function loadSettings() {
+  try { applyGatewaySettings(await request('/api/settings'), !$('gateway-settings').dataset.dirty); }
+  catch(error) { notice('Instellingen konden niet worden geladen.',true); }
+}
+function setNodesFresh(fresh) {
+  nodesFresh = fresh;
+  $('data-status').hidden = fresh;
+  for (const id of ['node-list','pending']) $(id).inert = !fresh;
+  for(const el of document.querySelectorAll('.dashboard-io')) el.inert=!fresh;
+}
+
+async function request(path, values) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 18000);
+  try {
+    const options = {cache:'no-store', signal:controller.signal};
+    if (values) {
+      options.method = 'POST';
+      options.headers = {'Content-Type':'application/x-www-form-urlencoded','X-Hermesh-Request':'1'};
+      options.body = new URLSearchParams(values);
+    }
+    const response = await fetch(path, options);
+    if (response.status === 401 && path === '/api/status') {
+      location.replace('/login');
+      throw new Error('Aanmelding verlopen');
+    }
+    if (!response.ok) {
+      let detail='';
+      if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/')) {
+        try { detail=(await response.json()).error || ''; } catch(_) {}
+      }
+      throw new Error(detail || 'HTTP ' + response.status);
+    }
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+async function loadBrowserAccess() {
+  try {
+    const data=await request('/api/access');
+    isAdmin=true;
+    $('access-panel').hidden=false;
+    $('ota-panel').hidden=false;
+    $('remote-update-panel').hidden=false;
+    $('install-reset-panel').hidden=!gatewaySettings.installationId;
+    $('access-list').replaceChildren();
+    for(const device of data.devices) {
+      const row=document.createElement('div'); row.className='item';
+      const label=document.createElement('span'); label.textContent=device.name; row.append(label);
+      if(device.id!==0) {
+        const button=document.createElement('button'); button.type='button';button.textContent='Intrekken';
+        button.addEventListener('click',async()=>{
+          if(!confirm('Toegang voor '+device.name+' intrekken?'))return;
+          try {await request('/api/access/revoke',{id:device.id});await loadBrowserAccess();}
+          catch(_) {notice('Toegang intrekken mislukt.',true);}
+        }); row.append(button);
+      }
+      $('access-list').append(row);
+    }
+  } catch(_) {
+    isAdmin=false; $('access-panel').hidden=true; $('ota-panel').hidden=true;
+    $('remote-update-panel').hidden=true;
+    $('install-reset-panel').hidden=true;
+  }
+}
+$('access-create').addEventListener('click',async()=>{
+  const name=$('access-name').value.trim(); if(!name)return;
+  try {
+    const result=await request('/api/access/invite',{name});
+    const link=location.origin+'/join#invite='+encodeURIComponent(result.code);
+    const qr=qrcode(0,'M'); qr.addData('hermesh://invite?code='+encodeURIComponent(result.code),'Byte'); qr.make();
+    $('access-qr').innerHTML=qr.createSvgTag(5,4);
+    $('access-invite-link').value=link;
+    $('access-token').textContent='Eenmalige uitnodiging voor '+name+' · geldig gedurende 15 minuten';
+    $('access-invite').hidden=false;
+    $('access-name').value=''; await loadBrowserAccess();
+  } catch(_) {notice('Uitnodiging aanmaken mislukt.',true);}
+});
+$('access-copy-link').addEventListener('click',async()=>{
+  const field=$('access-invite-link');
+  try {await navigator.clipboard.writeText(field.value);notice('Uitnodigingslink gekopieerd.');}
+  catch(_) {field.focus();field.select();document.execCommand('copy');notice('Uitnodigingslink gekopieerd.');}
+});
+$('logout').addEventListener('click',async()=>{
+  try {await request('/api/logout',{});location.replace('/login');}
+  catch(_) {notice('Afmelden mislukt.',true);}
+});
+loadBrowserAccess();
+function setOtaStatus(message,kind='') {
+  const status=$('ota-status');
+  status.textContent=message;
+  if(kind) status.dataset.kind=kind; else delete status.dataset.kind;
+}
+$('ota-upload').addEventListener('click',()=>{
+  const file=$('ota-file').files?.[0];
+  if(!isAdmin) { setOtaStatus('Beheerderstoegang vereist.','error'); return; }
+  if(!file) { setOtaStatus('Selecteer eerst het ESP32-firmwarebestand (.bin).','error'); return; }
+  if(!file.name.toLowerCase().endsWith('.bin')) { setOtaStatus('Kies een .bin-firmwarebestand.','error'); return; }
+  const slotBytes=Number(latestSystemInfo?.app?.targetBytes)||0;
+  if(slotBytes && file.size>slotBytes) {
+    setOtaStatus(`Bestand is ${formatBytes(file.size)}; OTA-slot is ${formatBytes(slotBytes)}.`, 'error'); return;
+  }
+  const button=$('ota-upload'), progress=$('ota-progress');
+  button.disabled=true; progress.hidden=false; progress.value=0;
+  setOtaStatus('Firmware uploaden…');
+  const body=new FormData(); body.append('firmware',file,file.name);
+  const xhr=new XMLHttpRequest(); xhr.open('POST','/api/ota'); xhr.timeout=300000;
+  xhr.setRequestHeader('X-Hermesh-Request','1');
+  xhr.upload.onprogress=e=>{
+    if(!e.lengthComputable)return;
+    progress.value=Math.round(e.loaded/e.total*100);
+    setOtaStatus(`Uploaden… ${progress.value}% (${formatBytes(e.loaded)} / ${formatBytes(e.total)})`);
+  };
+  xhr.onload=()=>{
+    button.disabled=false;
+    if(xhr.status>=200&&xhr.status<300) {
+      progress.value=100;
+      setOtaStatus('Firmware gecontroleerd. De gateway start opnieuw op; vernieuw deze pagina na ongeveer 10 seconden.','success');
+    } else {
+      progress.hidden=true;
+      setOtaStatus(xhr.responseText||`Firmware-upload mislukt (HTTP ${xhr.status}).`,'error');
+    }
+  };
+  xhr.onerror=()=>{button.disabled=false;progress.hidden=true;setOtaStatus('Verbinding weggevallen tijdens upload. Controleer of de gateway nog bereikbaar is.','error');};
+  xhr.ontimeout=()=>{button.disabled=false;progress.hidden=true;setOtaStatus('Upload duurde te lang. Controleer de gateway en probeer opnieuw.','error');};
+  xhr.send(body);
+});
+function notice(message, error=false) {
+  const box = $('notice');
+  box.textContent = message;
+  box.className = error ? 'error' : 'success';
+  box.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { box.hidden = true; }, 6000);
+}
+const pairSearchButton=$('pair-search'), pairSearchStatus=$('pair-search-status');
+const pairSearchLabel=pairSearchButton.textContent, pairSearchHint=pairSearchStatus.textContent;
+function renderPairSearchState() {
+  clearTimeout(pairSearch.timer);
+  const ms=pairSearch.endAt-Date.now();
+  const seconds=Math.max(0,Math.ceil(ms/1000));
+  pairSearchButton.disabled=pairSearch.starting || !!pairSearch.endAt;
+  const hint=pairSearch.starting || seconds
+    ? 'Houd de koppelknop op de node 8 seconden ingedrukt.' : pairSearchHint;
+  if(pairSearchStatus.textContent!==hint) pairSearchStatus.textContent=hint;
+  if(pairSearch.starting) {
+    pairSearchButton.textContent='Starten… 60 s';
+  } else if(seconds) {
+    pairSearchButton.textContent=`Zoeken… ${seconds} s`;
+    // Bereken elke overgang vanaf de eindtijd, ook na een pauze van de app.
+    pairSearch.timer=setTimeout(renderPairSearchState,ms-(seconds-1)*1000);
+  } else if(pairSearch.endAt) {
+    pairSearchButton.textContent='Klaar · 0 s';
+    pairSearch.timer=setTimeout(()=>{
+      pairSearch.endAt=0;
+      renderPairSearchState();
+    },1000);
+    if(pairSearch.active) refresh();
+  } else {
+    pairSearchButton.textContent=pairSearchLabel;
+  }
+}
+function syncPairSearch(status,requestedAt) {
+  if(status.pairSearchActive) {
+    const remaining=Math.min(60,Number(status.pairSearchRemainingSeconds)||0);
+    const endAt=Date.now()+remaining*1000;
+    // De gateway rondt omhoog. Verleng alleen bij een nieuwe zoekactie op een ander toestel.
+    const newSearch=requestedAt+(remaining-1)*1000>pairSearch.endAt;
+    if(!pairSearch.active || endAt<pairSearch.endAt || newSearch) {
+      pairSearch.active=true;
+      pairSearch.endAt=endAt;
+      renderPairSearchState();
+    }
+  } else if(pairSearch.active) {
+    pairSearch.active=false;
+    if(pairSearch.endAt>Date.now()) {
+      pairSearch.endAt=Date.now();
+      renderPairSearchState();
+    }
+    gatewayFeedback(status.pairSearchFound?'Node gevonden':'Geen node gevonden');
+  } else if(!pairSearch.endAt) {
+    pairSearchButton.disabled=false;
+  }
+}
+function gatewayFeedback(message,error=false) {
+  const box=$('gateway-feedback');
+  box.textContent=message;
+  box.dataset.kind=error?'error':'success';
+  clearTimeout(gatewayFeedbackTimer);
+  gatewayFeedbackTimer=setTimeout(()=>{
+    box.textContent='';
+    delete box.dataset.kind;
+  },6000);
+}
+function updatePulseWindow(node,index,start) {
+  const key=node+':'+index, previous=pulseWindows.get(key);
+  if(previous) clearTimeout(previous);
+  pulseWindows.delete(key);
+  if(start) {
+    const n=lastNodes.find(item=>Number(item.nodeId)===Number(node));
+    const duration=Math.max(100,Math.min(60000,Number(n?.pulseMs?.[index])||1000));
+    const timer=setTimeout(()=>{
+      pulseWindows.delete(key);
+      renderDashboard(lastNodes); renderNodes(lastNodes);
+      refresh();
+      setTimeout(()=>refresh(),1500);
+    },duration);
+    pulseWindows.set(key,timer);
+  }
+  renderDashboard(lastNodes); renderNodes(lastNodes);
+}
+function route() {
+  const nodes = location.hash === '#nodes';
+  const settingsPage = location.hash === '#settings';
+  const systemPage = location.hash === '#system';
+  const automationPage = location.hash === '#automation';
+  const groupsPage = location.hash === '#groups';
+  const management = automationPage?'automation':groupsPage?'groups':'';
+  const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
+  $('home-view').hidden = nodes || settingsPage || systemPage || !!management || !!climate;
+  $('nodes-view').hidden = !nodes;
+  $('settings-view').hidden = !settingsPage;
+  $('system-view').hidden = !systemPage;
+  $('climate-view').hidden = !climate;
+  $('automation-view').hidden = !management;
+  for(const panel of document.querySelectorAll('[data-management-page]')) panel.hidden=panel.dataset.managementPage!==management;
+  if(management!==managementPage) {
+    if(automationEditing) closeAutoEditor();
+    if(thermostatEditing) closeThermostatEditor();
+    $('automation-message').textContent=''; managementPage=management;
+  }
+  if(management) loadAutomation();
+  const next=climate?Number(climate[1]):null;
+  if(next!==historyNode) {
+    historyNode=next; historyData=null; historyRequest++;
+    if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
+  }
+  if(systemPage) { refresh(); loadDailyReport(); }
+}
+window.addEventListener('hashchange', route);
+route();
+function clock() {
+  const now = new Date();
+  $('clock').textContent = now.toLocaleTimeString('nl-NL');
+  $('date').textContent = now.toLocaleDateString('nl-NL',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+clock(); setInterval(clock, 1000);
+function name(n, slot) { return esc(n.names[slot] || pins[slot]); }
+function star(n, slot) {
+  const selected=ioIsFavorite(n.nodeId,slot);
+  return `<button type="button" class="star ${selected?'selected':''}" data-favorite="${slot}" data-id="${n.nodeId}" aria-label="${selected?'Verwijder uit favorieten':'Maak favoriet'}" aria-pressed="${selected}" ${dashboardReady?'':'disabled'}>${selected?'★':'☆'}</button>`;
+}
+function configState(n, slot) {
+  return bit(n.configPendingMask,slot) ? '<small class="waiting">Wacht op bevestiging</small>' : '';
+}
+function i2cDiagnostic(n) {
+  if(!n.i2cEnabled) return '';
+  if(n.i2cFlags==null) return 'Geen busdiagnose van deze nodefirmware';
+  if(n.i2cFlags&4) return 'SDA is laag bij de start van de scan';
+  if(n.i2cFlags&8) return 'SCL is laag bij de start van de scan';
+  if(n.i2cFlags&2) return 'I²C time-out, controleer de bus';
+  if(n.i2cFlags&16) return 'Scan bezig';
+  return n.i2cFlags&1 ? 'Scan afgerond' : 'Wacht op scan';
+}
+function ioPresentation(n,slot) {
+  const enabled = bit(n.ioEnabledMask,slot);
+  let value, controls = '';
+  if (slot < 4) {
+    value = !enabled ? 'Uitgeschakeld' : n.analog[slot] === 65535 ? '—' : n.analog[slot];
+  } else {
+    const index = slot-4, known = bit(n.outputKnownMask,index);
+    value = !enabled ? 'Uitgeschakeld' : known ? (bit(n.outputStateMask,index)?'AAN':'UIT') : 'Onbekend';
+    const pulse=bit(n.momentaryMask,index);
+    const owner=thermostatData?.items.find(t=>t.outputNode===n.nodeId && t.output===index);
+    const pending=bit(n.outputPendingMask,index);
+    const command=outputCommands.get(outputKey(n.nodeId,index));
+    const requested=pulse && pulseWindows.has(n.nodeId+':'+index);
+    const active=requested || (known && bit(n.outputStateMask,index));
+    const disabled=!n.online || !enabled || n.revoked || pending || command?.status==='pending' || owner ? 'disabled' : '';
+    const seconds=((n.pulseMs||[])[index]||1000)/1000;
+    if(pulse) value=requested?'Puls aangevraagd':value+' · puls '+seconds+' s';
+    if(command?.status==='pending' || pending) value+=' · Schakelt…';
+    else if(command?.status==='confirmed') value+=' · Bevestigd';
+    else if(command?.status==='failed') value+=' · Niet bevestigd';
+    if(owner) value+=' · Thermostaat '+owner.name;
+    const label=(n.names[slot]||pins[slot])+(pulse?' · tijdelijke puls':'');
+    const title=pulse?(active?'Puls stoppen':'Puls starten'):(active?'Uitzetten':'Aanzetten');
+    controls=`<button type="button" class="output-switch" role="switch" aria-checked="${!!active}" aria-label="${esc(label)}" title="${title}" data-output="${active?0:1}" data-index="${index}" data-id="${n.nodeId}" data-pulse="${pulse?1:0}" ${disabled}><span class="switch-track" aria-hidden="true"></span></button>`;
+  }
+  return {value,controls};
+}
+function ioRow(n,slot,favoriteView=false) {
+  const {value,controls}=ioPresentation(n,slot);
+  return `<div class="io-row ${slot>=4?'output-row':''}"><div class="io-info"><b>${name(n,slot)}</b>${favoriteView?'':` <small>(${pins[slot]})</small>`}<span>${value}</span>${configState(n,slot)}</div>${controls?`<div class="controls">${controls}</div>`:''}</div>`;
+}
+function renderIoSummary(item,n,slot) {
+  const {value,controls}=ioPresentation(n,slot);
+  item.querySelector('.io-live-name').textContent=n.names[slot] || pins[slot];
+  item.querySelector('.io-live-value').textContent=value;
+  item.querySelector('.io-live-pending').textContent=bit(n.configPendingMask,slot)?'Wacht op bevestiging':'';
+  setHTML(item.querySelector('.io-live-controls'),controls);
+}
+function updateIoEditor(row,n) {
+  const group=row.closest('.io-config-row');
+  if(!group) return;
+  const slot=Number(row.dataset.slot);
+  const label=row.querySelector('.io-name').value.trim() || pins[slot];
+  row.querySelector('.io-name-text').textContent=label;
+  if(n) {
+    const favorite=row.querySelector('.star'), selected=ioIsFavorite(n.nodeId,slot);
+    favorite.classList.toggle('selected',selected);
+    favorite.disabled=!dashboardReady;
+    favorite.textContent=selected?'★':'☆';
+    favorite.setAttribute('aria-pressed',String(selected));
+    favorite.setAttribute('aria-label',selected?'Verwijder uit favorieten':'Maak favoriet');
+  }
+}
+function setHTML(el, html) {
+  if (el._rendered !== html) { el.innerHTML = html; el._rendered = html; }
+}
+function makeCard(n) {
+  const card = document.createElement('article');
+  card.className = 'node-card';
+  card.dataset.node = n.nodeId;
+  card.innerHTML = `<details class="node-details"><summary class="node-summary"></summary>
+    <div class="live">
+      <div class="node-head"></div>
+      <div class="config node-settings" aria-label="Node-instellingen">
+    <div class="config-io meta-row" data-autosave="name" data-id="${n.nodeId}"><label>Node naam <input class="node-name" maxlength="24"></label><small class="save-status" role="status"></small></div>
+    <p>Wijzigingen worden automatisch opgeslagen.</p></div>
+      <div class="node-columns">
+        <details class="live-io-section"><summary>Inputs</summary><div class="live-inputs"></div></details>
+        <details class="live-io-section"><summary>Outputs</summary><div class="live-outputs"></div></details>
+      </div>
+      <details class="i2c-box"><summary>I²C apparaten</summary>
+    <div class="i2c-controls"></div>
+    <div class="config-io aht-config" data-autosave="aht" data-id="${n.nodeId}" hidden>
+      <div class="climate-favorite-field"><span>AHT10-klimaatkaart</span>${climateFavoriteButton(n.nodeId)}</div>
+      <label>AHT10 meetinterval
+        <select class="aht-interval">
+          <option value="15">15 seconden</option><option value="30">30 seconden</option>
+          <option value="60">1 minuut</option><option value="300">5 minuten</option>
+          <option value="900">15 minuten</option><option value="1800">30 minuten</option><option value="3600">60 minuten</option>
+        </select>
+      </label>
+      <small class="aht-sync"></small><small class="save-status" role="status"></small>
+    </div>
+    <div class="i2c-status"></div></details>
+    </div></details>`;
+  const nodeDetails=card.querySelector('.node-details');
+  nodeDetails.addEventListener('toggle',()=>{
+    if(nodeDetails.open) for(const section of nodeDetails.querySelectorAll('details[open]')) section.open=false;
+  });
+  for (const i of [0,1,2,3,...outputSlots]) {
+    const title=i<4?'Input '+(i+1):'Output '+(outputSlots.indexOf(i)+1);
+    const row = document.createElement('div');
+    row.className = 'config-io io-fields'; row.dataset.slot = i; row.dataset.autosave='io'; row.dataset.id=n.nodeId;
+    row.innerHTML = `<div class="io-name-field">
+      <button type="button" class="io-edit-name" aria-label="Naam wijzigen voor ${title}"><span class="io-name-text"></span><span aria-hidden="true">✎</span></button>
+      <input class="io-name" maxlength="12" aria-label="Naam ${title}" hidden></div>
+      <div class="io-favorite">${star(n,i)}<span>Favoriet</span></div>
+      <label class="enabled-field"><input type="checkbox" class="enabled"> Ingeschakeld</label>
+      <span class="config-state"></span><small class="save-status" role="status"></small>`;
+    const group=document.createElement('details'); group.className='io-config-row'; group.dataset.panelSlot=i;
+    group.innerHTML=`<summary class="io-item-summary"><strong>${title}</strong><span class="io-live-info"><b class="io-live-name"></b><small class="io-live-value"></small><small class="io-live-pending"></small></span><span class="io-live-controls controls"></span></summary><div class="io-config-body"><small>Configuratie · wijzigingen worden automatisch opgeslagen</small></div>`;
+    const body=group.querySelector('.io-config-body'); body.append(row);
+    if(i>=4) {
+      const mode=document.createElement('div'); mode.className='config-io mode-row'; mode.dataset.index=i-4; mode.dataset.autosave='mode'; mode.dataset.id=n.nodeId;
+      mode.innerHTML=`<label>Schakeltype <select class="mode" aria-label="Schakeltype ${pins[i]}"><option value="latching">Latching</option><option value="momentary">Momentary</option></select></label>
+        <label class="duration-label">Schakeltijd (ms) <input class="duration" aria-label="Schakeltijd ${title} in milliseconden" type="number" min="100" max="60000" step="100"></label>
+        <small class="mode-hint"></small><small class="save-status" role="status"></small>`;
+      body.append(mode);
+    }
+    card.querySelector(i<4?'.live-inputs':'.live-outputs').append(group);
+  }
+  return card;
+}
+function renderNodes(nodes) {
+  const list = $('node-list');
+  const ids = new Set(nodes.map(n => String(n.nodeId)));
+  for (const card of Array.from(list.querySelectorAll('[data-node]'))) {
+    if (!ids.has(card.dataset.node)) card.remove();
+  }
+  if (!nodes.length) { list.textContent = 'Nog geen nodes geregistreerd.'; return; }
+  if (!list.querySelector('[data-node]')) list.textContent = '';
+  for (const n of nodes) {
+    let card = Array.from(list.querySelectorAll('[data-node]')).find(el => el.dataset.node === String(n.nodeId));
+    if (!card) { card = makeCard(n); list.append(card); }
+    setHTML(card.querySelector('.node-summary'), `<strong>${esc(n.name||'Node '+n.nodeId)}</strong> · <span class="status-dot ${n.online?'online':'offline'}"></span> ${n.online?'Online':'Offline'} · adres ${n.address}`);
+    const nodeName=card.querySelector('.node-name');
+    if(!nodeName.dataset.dirty && document.activeElement!==nodeName) nodeName.value=n.name||'';
+    const aht=card.querySelector('.aht-config'), interval=aht.querySelector('.aht-interval');
+    aht.hidden=!(n.i2cEnabled && ((n.i2cAddresses||[]).includes(0x38) || n.temperatureC!=null));
+    updateClimateFavoriteButton(aht.querySelector('[data-climate-favorite]'),n.nodeId);
+    interval.disabled=!n.supportsAhtInterval;
+    if(!aht.dataset.dirty && document.activeElement!==interval) {
+      const seconds=Number(n.ahtInterval)||15;
+      if(!Array.from(interval.options).some(o=>Number(o.value)===seconds)) {
+        const option=new Option(seconds+' seconden',String(seconds)); interval.add(option);
+      }
+      interval.value=String(seconds);
+    }
+    aht.querySelector('.aht-sync').textContent=!n.supportsAhtInterval?'Nieuwere gateway- en nodefirmware vereist':
+      bit(n.configFailedMask,9)?'Node heeft de instelling nog niet bevestigd':
+      bit(n.configPendingMask,9)?'Wacht op bevestiging van de node':'Interval per node';
+    for(const row of card.querySelectorAll('.mode-row')) {
+      const i=Number(row.dataset.index);
+      if(!row.dataset.dirty && !row.contains(document.activeElement)) {
+        row.querySelector('.mode').value=bit(n.momentaryMask,i)?'momentary':'latching';
+        row.querySelector('.duration').value=n.pulseMs[i];
+      }
+      row.querySelector('option[value="momentary"]').disabled=!n.supportsPulse;
+      row.querySelector('.duration-label').hidden=row.querySelector('.mode').value!=='momentary';
+      row.querySelector('.mode-hint').textContent=n.supportsPulse?'':'Nodefirmware ondersteunt nog geen pulsen';
+    }
+    const addresses = (n.i2cAddresses || []).map(a => '0x'+Number(a).toString(16).toUpperCase().padStart(2,'0')).join(', ');
+    const status = n.revoked ? 'Ontkoppeling bezig' : n.online ? 'Online' : 'Offline';
+    setHTML(card.querySelector('.live .node-head'), `<div><strong>Node ${n.nodeId} · adres ${n.address}</strong><div><span class="status-dot ${n.online&&!n.revoked?'online':'offline'}"></span> ${status} · RSSI ${n.rssi} dBm · laatste pakket ${n.ageMs==null?'onbekend':Math.floor(n.ageMs/1000)+' s geleden'}</div></div><button class="danger" data-remove="${n.nodeId}">${n.revoked?'Definitief verwijderen':'Node verwijderen'}</button>`);
+    for(const item of card.querySelectorAll('.io-config-row'))
+      renderIoSummary(item,n,Number(item.dataset.panelSlot));
+    const scanBusy=n.i2cScanState===1 || n.i2cScanState===2;
+    const scanMessage=({1:'Scan aangevraagd',2:'Scan bezig, wacht op node',3:'Scan mislukt of niet bevestigd',4:'Handmatige scan afgerond'})[n.i2cScanState]||'';
+    setHTML(card.querySelector('.i2c-controls'), `<b>I²C</b> <span>${n.i2cEnabled?'Ingeschakeld':'Uitgeschakeld'}</span> <button data-i2c="${n.i2cEnabled?0:1}" data-id="${n.nodeId}" ${!n.online||n.revoked||bit(n.configPendingMask,8)?'disabled':''}>${n.i2cEnabled?'Uitschakelen':'Inschakelen'}</button>${configState(n,8)}`);
+    setHTML(card.querySelector('.i2c-status'), `<div>Gevonden adressen · ${n.i2cEnabled?(addresses||'Geen apparaten gevonden'):'—'}</div><small>${i2cDiagnostic(n)}</small>
+      ${n.i2cEnabled?`<div class="i2c-scan"><button type="button" data-i2c-scan="${n.nodeId}" ${!n.online||n.revoked||!n.supportsI2cScan||scanBusy||bit(n.configPendingMask,8)?'disabled':''}>Opnieuw zoeken</button>
+      <small>${!n.supportsI2cScan?'Nodefirmware ondersteunt handmatig zoeken nog niet.':scanMessage||'Zoekt automatisch bij inschakelen en periodiek.'}</small></div>`:''}`);
+    for (const row of card.querySelectorAll('[data-slot]')) {
+      const slot = Number(row.dataset.slot);
+      if (!row.dataset.dirty && !row.dataset.editing) {
+        row.querySelector('.enabled').checked = bit(n.ioEnabledMask,slot);
+        row.querySelector('.io-name').value = n.names[slot] || pins[slot];
+      }
+      updateIoEditor(row,n);
+      row.querySelector('.config-state').innerHTML = configState(n,slot);
+    }
+  }
+  syncInlineSelects();
+}
+function climateIsFavorite(id) { return dashboardLayout.some(c=>c.id==='climate-'+id); }
+function climateFavoriteButton(id) {
+  return `<button type="button" class="star" data-climate-favorite="${Number(id)}" aria-label="Maak klimaatkaart favoriet" aria-pressed="false">☆</button>`;
+}
+function updateClimateFavoriteButton(button,id) {
+  const selected=climateIsFavorite(id);
+  button.classList.toggle('selected',selected); button.textContent=selected?'★':'☆';
+  button.setAttribute('aria-pressed',String(selected));
+  button.setAttribute('aria-label',selected?'Verwijder klimaatkaart uit favorieten':'Maak klimaatkaart favoriet');
+  button.disabled=!dashboardReady || climateFavoriteBusy || dashboardDirty;
+}
+function climateCard(n) {
+  const title=esc(n.name||'Node '+n.nodeId);
+  const heading=`<div class="climate-card-heading"><h2>Klimaat · ${title}</h2>${climateFavoriteButton(n.nodeId)}</div>`;
+  if(n.temperatureC==null || n.humidity==null)
+    return `${heading}<a class="climate-link dashboard-climate" href="#climate/${Number(n.nodeId)}">AHT10 · geen recente meting<span class="chart-link-label">Geschiedenis →</span></a>`;
+  const t=settings.tempUnit==='F'?n.temperatureC*9/5+32:n.temperatureC;
+  return `${heading}<a class="climate-link dashboard-climate" href="#climate/${Number(n.nodeId)}"><small>AHT10</small>
+    <div class="climate-values"><div><small class="wide-label">Temperatuur</small><small class="compact-label">Temp.</small><b>${t.toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1})} °${settings.tempUnit}</b></div>
+    <div><small class="wide-label">Luchtvochtigheid</small><small class="compact-label">Vocht</small><b>${n.humidity.toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1})} %</b></div></div><span class="chart-link-label">Geschiedenis →</span></a>`;
+}
+function dashboardItems(nodes) {
+  const items=new Map();
+  for(const t of thermostatData?.items||[]) items.set('thermostat-'+t.id,thermostatCard(t,nodes));
+  for(const n of nodes) {
+    const detected=(n.i2cAddresses||[]).includes(0x38);
+    if(climateIsFavorite(n.nodeId) && (detected || (n.temperatureC!=null && n.humidity!=null))) items.set('climate-'+n.nodeId,climateCard(n));
+  }
+  const favorites=favoriteEntries(nodes);
+  if(favorites.size) items.set('favorites',favoriteContent(favorites));
+  return items;
+}
+function favoriteEntries(nodes) {
+  const entries=new Map();
+  const favorites=new Set(favoriteOrder);
+  for(const n of nodes) for(let i=0;i<8;i++) if(favorites.has(favoriteId(n.nodeId,i))) entries.set(favoriteId(n.nodeId,i),{n,slot:i});
+  for(const g of dashboardGroups) if(favorites.has('group-'+g.id)) entries.set('group-'+g.id,{g});
+  return entries;
+}
+function groupFavoriteContent(g) {
+  const outputs=g.members.filter(m=>m.slot>=4);
+  const managed=outputs.some(m=>thermostatData?.items.some(t=>t.outputNode===m.node && t.output===m.slot-4));
+  const states=outputs.map(m=>{
+    const n=autoNode(m.node), index=m.slot-4;
+    return !n || !n.online || n.revoked || !bit(n.ioEnabledMask,m.slot) || !bit(n.outputKnownMask,index) ? null : bit(n.outputStateMask,index);
+  });
+  const pending=groupPending.has(g.id), unavailable=states.some(s=>s===null);
+  const allOn=states.length>0 && states.every(s=>s===true);
+  const allOff=states.length>0 && states.every(s=>s===false);
+  const value='Groep · '+(managed?'beheerd door thermostaat':pending?'schakelt…':!outputs.length?'geen outputs':unavailable?'status onbekend':allOn?'AAN':allOff?'UIT':'gemengd');
+  const control=outputs.length?`<div class="controls"><button type="button" class="output-switch" role="switch"
+    aria-label="${esc(g.name)} · groep" aria-checked="${allOn}" title="${allOn?'Groep uitzetten':'Groep aanzetten'}"
+    data-group-output="${g.id}" data-state="${allOn?0:1}" ${pending||unavailable||managed?'disabled':''}>
+    <span class="switch-track" aria-hidden="true"></span></button></div>`:'';
+  return `<div class="io-row output-row"><div class="io-info"><b>${esc(g.name)}</b><span>${value}</span></div>${control}</div>`;
+}
+function favoriteContent(entries) {
+  const rows=favoriteOrder.filter(id=>entries.has(id)).map(id=>{
+    const {n,slot,g}=entries.get(id);
+    return `<div class="dashboard-io favorite-row" data-favorite="${esc(id)}">${g?groupFavoriteContent(g):ioRow(n,slot,true)}</div>`;
+  });
+  return `<h2>Favorieten</h2><div class="favorite-list">${rows.join('')}</div>`;
+}
+function renderDashboard(nodes) {
+  if(dashboardEditing || dashboardPress || favoritePress || dashboardMenuCard) return;
+  const grid=$('dashboard'), items=dashboardItems(nodes);
+  const cards=new Map(Array.from(grid.querySelectorAll('.dashboard-card')).map(c=>[c.dataset.card,c]));
+  for(const [id,card] of cards) if(!items.has(id)) { card.remove(); cards.delete(id); }
+  const known=new Set(dashboardLayout.map(c=>c.id));
+  for(const id of items.keys()) if(!known.has(id)) dashboardLayout.push({id,span:1});
+  let cursor=grid.firstElementChild;
+  for(const {id,span} of dashboardLayout) {
+    if(!items.has(id)) continue;
+    let card=cards.get(id);
+    if(!card) {
+      card=document.createElement('article'); card.className='panel dashboard-card'; card.dataset.card=id;
+      card.innerHTML='<div class="dashboard-content"></div>'; cards.set(id,card);
+    }
+    card.dataset.span=span;
+    const dial=card.querySelector('.thermostat-dial');
+    if(dial && (thermostatDrags.has(Number(dial.dataset.id)) || dial===document.activeElement)) {
+      const t=thermostatData?.items.find(x=>x.id===Number(dial.dataset.id));
+      if(t) updateThermostatDial(dial,t,nodes,t.woodActive?displayTemperature(t.woodTarget10/10):
+        thermostatPreviews.get(t.id)??displayTemperature(t.target10/10));
+    } else setHTML(card.querySelector('.dashboard-content'),items.get(id));
+    const climateFavorite=card.querySelector('[data-climate-favorite]');
+    if(climateFavorite) updateClimateFavoriteButton(climateFavorite,climateFavorite.dataset.climateFavorite);
+    for(const io of card.querySelectorAll('.dashboard-io')) io.inert=!nodesFresh;
+    if(card!==cursor) grid.insertBefore(card,cursor);
+    cursor=card.nextElementSibling;
+  }
+  ensureCardMenus();
+  $('dashboard-hint').hidden=items.size>0;
+  updateHistoryTitle();
+}
+function renderSystem(nodes) {
+  $('system-online').textContent=nodes.filter(n=>n.online&&!n.revoked).length+' / '+nodes.length;
+  const rows=nodes.map(n=>`<div class="system-node"><span class="status-dot ${n.online&&!n.revoked?'online':'offline'}"></span>
+    <b>${esc(n.name||'Node '+n.nodeId)}</b><small>${n.online?'Online':'Offline'} · RSSI ${n.rssi} dBm · ${n.ageMs==null?'geen pakket':Math.floor(n.ageMs/1000)+' s geleden'}</small></div>`);
+  setHTML($('system-nodes'),rows.join('')||'<p>Geen gekoppelde nodes.</p>');
+}
+function formatBytes(value) {
+  const bytes=Math.max(0,Number(value)||0);
+  if(bytes<1024)return bytes+' B';
+  const units=['KB','MB','GB'];let amount=bytes/1024,index=0;
+  while(amount>=1024&&index<units.length-1){amount/=1024;index++;}
+  return amount.toLocaleString('nl-NL',{maximumFractionDigits:2})+' '+units[index];
+}
+const releaseNotes={
+  gateway:{
+    '0.1.14':['Veilige controle op beschikbare gatewayupdates en optionele automatische installatie.','De TLS-identiteit wordt uit privéopslag geladen in plaats van uit openbare firmware.'],
+    '0.1.13':['Versieoverzicht voor gateway, webinterface en Android-app bijgewerkt.'],
+    '0.1.12':['Schakelopdrachten krijgen een eigen volgnummer.','De gateway onderscheidt wachten, bevestigd en geen bevestiging na de retries.'],
+    '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
+  },
+  web:{
+    '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.'],
+    '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
+    '0.1.16':['Tik op een Hermesh-versie om de wijzigingen van die versie te bekijken.','Eerdere vastgelegde versies zijn in hetzelfde overzicht te kiezen.'],
+    '0.1.15':['Schakelopdrachten tonen Schakelt…, Bevestigd of Niet bevestigd op basis van het nodeantwoord.'],
+    '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
+  },
+  android:{
+    '0.1.17':['De achtergrond van het opstartplaatje, de lege ruimte eromheen en de systeembalken hebben nu dezelfde donkere kleur.'],
+    '0.1.16':['De radiogolven in het opstartscherm bewegen op halve snelheid.','De drie lichtpunten lichten op wanneer een ring ze passeert.'],
+    '0.1.15':['Een 2×2 widget voor maximaal vier favoriete schakelaars.','De widget toont bevestiging van de node en ondersteunt pulsuitgangen.'],
+    '0.1.14':['Het opstartlogo heeft een zachte gloed en bewegende radiogolven.'],
+    '0.1.13':['Lokale houtkachelmeldingen met controle ongeveer elke 15 minuten.']
+  }
+};
+const releaseTitles={gateway:'Gatewayfirmware',web:'Webinterface',android:'Android-app'};
+let openReleaseComponent='',selectedReleaseVersion='';
+function versionButton(component,version,label) {
+  if(!version) return `<strong>${esc(label)}</strong>`;
+  return `<button type="button" class="version-link" data-version-component="${component}" data-version="${esc(version)}" aria-controls="version-notes-${component}" aria-expanded="${openReleaseComponent===component}">${esc(label)} <span aria-hidden="true">▾</span></button>${versionNotesPanel(component,version)}`;
+}
+function versionNotesPanel(component,installedVersion) {
+  if(openReleaseComponent!==component) return '';
+  const known=Object.keys(releaseNotes[component]||{}).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+  const versions=[...new Set([installedVersion,...known])];
+  const notes=releaseNotes[component]?.[selectedReleaseVersion];
+  return `<section id="version-notes-${component}" class="version-notes" aria-label="Wijzigingen ${esc(releaseTitles[component])}">
+    <div class="version-notes-header"><h3>Wijzigingen</h3><button type="button" data-version-close aria-label="Wijzigingen sluiten">Sluiten</button></div>
+    <label for="version-notes-select-${component}">Versie</label>
+    <select id="version-notes-select-${component}" data-version-select>${versions.map(item=>`<option value="${esc(item)}"${item===selectedReleaseVersion?' selected':''}>${esc(item)}${item===installedVersion?' · geïnstalleerd':''}</option>`).join('')}</select>
+    <ul data-version-list>${notes?.length?notes.map(note=>`<li>${esc(note)}</li>`).join(''):'<li>Voor deze versie is geen wijzigingslijst vastgelegd.</li>'}</ul>
+  </section>`;
+}
+function renderReleaseNotes() {
+  const notes=releaseNotes[openReleaseComponent]?.[selectedReleaseVersion];
+  const list=$('system-info').querySelector('[data-version-list]');
+  if(list) setHTML(list,notes?.length?notes.map(note=>`<li>${esc(note)}</li>`).join(''):'<li>Voor deze versie is geen wijzigingslijst vastgelegd.</li>');
+}
+function closeReleaseNotes() {
+  openReleaseComponent=''; selectedReleaseVersion='';
+  if(latestSystemInfo) renderSystemInfo(latestSystemInfo,true);
+}
+function showReleaseNotes(component,version) {
+  if(!releaseNotes[component]) return;
+  if(openReleaseComponent===component) { closeReleaseNotes(); return; }
+  openReleaseComponent=component; selectedReleaseVersion=version;
+  if(latestSystemInfo) renderSystemInfo(latestSystemInfo,true);
+}
+$('system-info').addEventListener('click',event=>{
+  if(event.target.closest('[data-version-close]')) { closeReleaseNotes(); return; }
+  const button=event.target.closest('[data-version-component]');
+  if(button) showReleaseNotes(button.dataset.versionComponent,button.dataset.version);
+});
+$('system-info').addEventListener('change',event=>{
+  if(!event.target.matches('[data-version-select]')) return;
+  selectedReleaseVersion=event.target.value; renderReleaseNotes();
+});
+function renderSystemInfo(info,force=false) {
+  latestSystemInfo=info;
+  // Keep the open version picker in place while periodic system polling runs.
+  if(!force && openReleaseComponent && $('system-info').querySelector('[data-version-list]')) return;
+  if(!info) { $('system-info').innerHTML='<p>Systeemgegevens niet beschikbaar.</p>'; return; }
+  const versionLabel=$('gateway-version');
+  if(versionLabel) versionLabel.textContent=info.firmwareVersion?`Gateway v${info.firmwareVersion}`:'Gateway';
+  const app=info.app||{}, fs=info.filesystem||{}, chip=info.chip||{}, nvs=info.nvs||{};
+  const progress=(used,total)=>Number(total)>0?`<progress max="${Number(total)}" value="${Math.min(Number(used)||0,Number(total))}"></progress>`:'';
+  const items=[
+    `<div class="system-info-item"><small>Gatewayfirmware</small>${versionButton('gateway',info.firmwareVersion,'Hermesh '+(info.firmwareVersion||'onbekend'))}<small>Build ${esc(info.build||'onbekend')}</small></div>`,
+    `<div class="system-info-item"><small>Webinterface</small>${versionButton('web',WEB_UI_VERSION,'Hermesh Web '+WEB_UI_VERSION)}<small>${info.webVersion===WEB_UI_VERSION?'Gateway en webbestanden gelijk':`Gateway verwacht Web ${esc(info.webVersion||'onbekend')}`}</small></div>`,
+    `<div class="system-info-item"><small>ESP32-software</small><strong>${esc(chip.model||'onbekend')} · revisie ${esc(chip.revision??'—')}</strong><small>Arduino-ESP32 ${esc(chip.arduinoCore||'onbekend')} · ESP-IDF ${esc(chip.sdk||'onbekend')}</small></div>`,
+    `<div class="system-info-item"><small>Flash totaal</small><strong>${formatBytes(chip.flashBytes)}</strong><small>Fysieke flashchip</small></div>`,
+    `<div class="system-info-item"><small>Actieve firmwarepartitie</small><strong>${esc(app.activeLabel||'onbekend')} · ${formatBytes(app.usedBytes)} / ${formatBytes(app.activeSlotBytes)}</strong><small>${formatBytes(Math.max(0,(Number(app.activeSlotBytes)||0)-(Number(app.usedBytes)||0)))} vrij · offset ${formatBytes(app.activeOffset)}</small>${progress(app.usedBytes,app.activeSlotBytes)}</div>`,
+    `<div class="system-info-item"><small>OTA-doelpartitie</small><strong>${esc(app.targetLabel||'onbekend')} · ${formatBytes(app.targetBytes)}</strong><small>Ruimte voor volgende firmware-upload</small></div>`,
+    `<div class="system-info-item"><small>${esc(fs.name||'Bestandssysteem')}</small><strong>${formatBytes(fs.usedBytes)} / ${formatBytes(fs.totalBytes)}</strong><small>${formatBytes(Math.max(0,(Number(fs.totalBytes)||0)-(Number(fs.usedBytes)||0)))} vrij</small>${progress(fs.usedBytes,fs.totalBytes)}</div>`,
+    `<div class="system-info-item"><small>NVS instellingenopslag</small><strong>${nvs.available?`${Number(nvs.usedEntries)||0} / ${Number(nvs.totalEntries)||0} entries gebruikt`:'Niet beschikbaar'}</strong><small>Partitie ${formatBytes(nvs.partitionBytes)} · ${Number(nvs.freeEntries)||0} vrije entries</small></div>`
+  ];
+  if(androidAppVersion || navigator.userAgent.includes('HermeshDailyNotifications')) {
+    items.splice(2,0,`<div class="system-info-item"><small>Android-app</small>${versionButton('android',androidAppVersion,androidAppVersion?'Hermesh '+androidAppVersion:'Versie niet doorgegeven')}<small>Geïnstalleerde APK op dit toestel</small></div>`);
+  }
+  setHTML($('system-info'),items.join(''));
+}
+function renderUpdateStatus(info) {
+  latestUpdateStatus=info;
+  if(!info) return;
+  const banner=$('update-banner');
+  banner.hidden=!info.available || info.phase==='restarting';
+  if(info.available) banner.textContent=`Gatewayupdate ${info.availableVersion} beschikbaar →`;
+  const labels={idle:'Wachten op controle',checking:'Updates controleren…',current:'Gatewayfirmware is actueel',
+    available:`Versie ${info.availableVersion} is beschikbaar`,downloading:`Firmware downloaden… ${info.progress||0}%`,
+    restarting:'Firmware gecontroleerd; gateway start opnieuw',error:`Updatecontrole mislukt: ${info.error||'onbekende fout'}`};
+  let message=labels[info.phase]||'Updatestatus onbekend';
+  if(info.available && info.autoInstall && !info.autoReady && !info.busy)
+    message+=' · automatisch wachten op online nodes met alle uitgangen uit';
+  if(info.lastChecked && info.phase!=='checking' && info.phase!=='downloading')
+    message+=` · gecontroleerd ${new Date(info.lastChecked*1000).toLocaleString('nl-NL')}`;
+  $('remote-update-state').textContent=message;
+  const progress=$('remote-update-progress');
+  progress.hidden=info.phase!=='downloading';progress.value=Number(info.progress)||0;
+  $('remote-update-check').disabled=!!info.busy || info.phase==='restarting';
+  $('remote-update-install').hidden=!info.available;
+  $('remote-update-install').disabled=!!info.busy || info.phase==='restarting';
+  const auto=$('remote-update-auto');
+  if(!auto.dataset.saving)auto.checked=!!info.autoInstall;
+}
+$('remote-update-check').addEventListener('click',async()=>{
+  try {await request('/api/update/check',{});renderUpdateStatus({...latestUpdateStatus,phase:'checking',busy:true});}
+  catch(error) {notice('Updatecontrole: '+error.message,true);}
+});
+$('remote-update-install').addEventListener('click',async()=>{
+  try {await request('/api/update/install',{});renderUpdateStatus({...latestUpdateStatus,phase:'checking',busy:true});}
+  catch(error) {notice('Update installeren: '+error.message,true);}
+});
+$('remote-update-auto').addEventListener('change',async event=>{
+  const input=event.currentTarget,previous=!!latestUpdateStatus?.autoInstall;
+  input.dataset.saving='1';input.disabled=true;
+  try {await request('/api/update/auto',{enabled:input.checked?'1':'0'});if(latestUpdateStatus)latestUpdateStatus.autoInstall=input.checked;}
+  catch(error) {input.checked=previous;notice('Automatische updates: '+error.message,true);}
+  finally {delete input.dataset.saving;input.disabled=false;}
+});
+const reportDate=new Intl.DateTimeFormat('nl-NL',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Amsterdam'});
+const formatReportDate=stamp=>reportDate.format(new Date(stamp*1000));
+async function loadDailyReport() {
+  if(!gatewaySettings.installationId) return;
+  const sequence=++dailyRequest;
+  try {
+    const data=await request('/api/reports/daily'+(dailySelected?'?end='+dailySelected:''));
+    if(sequence!==dailyRequest) return;
+    const dates=(data.available||[]).filter(Number.isInteger).sort((a,b)=>b-a);
+    if(dailySelected && !dates.includes(dailySelected)) {
+      dailySelected=0;
+      return loadDailyReport();
+    }
+    $('daily-report-picker').hidden=!dates.length;
+    setHTML($('daily-report-date'),dates.map(stamp=>`<option value="${stamp}">${esc(formatReportDate(stamp))}</option>`).join(''));
+    $('daily-report-date').value=String(dailySelected||data.latest);
+    const el=$('daily-report'), report=data.report;
+    if(!report) {
+      setHTML(el,'<p>Het eerste rapport verschijnt om 05:00 zodra de gateway meetgegevens heeft.</p>');
+      return;
+    }
+    const percent=Math.max(0,Math.min(100,Math.round(Number(report.coveredSeconds)/864)));
+    const rows=(report.nodes||[]).map(n=>`<li><strong>${esc(n.name||'Node '+n.id)}</strong>
+      <span>LoRa: ${Number(n.linkDown)} uitgevallen · ${Number(n.linkUp)} hersteld</span>
+      <span>AHT10: ${Number(n.sensorDown)} uitgevallen · ${Number(n.sensorUp)} hersteld</span>
+      ${n.linkUnavailable?'<small>Node niet bereikbaar bij het opstellen.</small>':
+        n.sensorUnavailable?'<small>Sensor niet beschikbaar bij het opstellen.</small>':''}</li>`).join('');
+    setHTML(el,`<p>${esc(formatReportDate(report.start))} tot ${esc(formatReportDate(report.end))}</p>
+      <p>Meetdekking: <strong>${percent}%</strong>. Uitval kan ontbreken wanneer de gateway niet kon meten.</p>
+      <p>Gatewaywifi: <strong>${Number(report.wifiDown)}</strong> uitgevallen · ${Number(report.wifiUp)} hersteld</p>
+      ${rows?`<ul class="daily-report-nodes">${rows}</ul>`:'<p>Geen gekoppelde nodes in deze periode.</p>'}`);
+  } catch(_) {
+    if(sequence===dailyRequest) $('daily-report').textContent='Rapport niet bereikbaar.';
+  }
+}
+$('daily-report-date').addEventListener('change',()=>{
+  dailySelected=Number($('daily-report-date').value);
+  loadDailyReport();
+});
+async function checkDailyReport() {
+  if(!gatewaySettings.installationId || document.hidden) return;
+  try {
+    const data=await request('/api/reports/daily?summary=1');
+    if(data.latest && data.latest>Number(readPreference(dailySeenKey)||0)) {
+      if(writePreference(dailySeenKey,data.latest)) gatewayFeedback('Nieuw 24-uursrapport staat klaar bij Systeem en logs');
+    }
+    if(location.hash==='#system' && !dailySelected) loadDailyReport();
+  } catch(_) {}
+}
+setInterval(checkDailyReport,60000);
+$('daily-notification-option').hidden=!navigator.userAgent.includes('HermeshDailyNotifications');
+$('wood-device-option').hidden=!navigator.userAgent.includes('HermeshWoodNotifications');
+
+const resetDialog=document.createElement('dialog');
+resetDialog.className='card-options-dialog';
+document.body.append(resetDialog);
+let resetTimer=0, resetSending=false;
+resetDialog.addEventListener('close',()=>clearInterval(resetTimer));
+resetDialog.addEventListener('cancel',e=>{ if(resetSending) e.preventDefault(); });
+$('install-reset-open').addEventListener('click',()=>{
+  if(!isAdmin || resetDialog.open) return;
+  resetDialog.innerHTML=`<h2>Hele installatie wissen?</h2>
+    <p>De gateway wordt teruggezet naar de eerste installatie. Deze actie is definitief.</p>
+    <button type="button" data-reset-cancel>Annuleren</button>
+    <button type="button" class="danger-button" data-reset-prepare>Verder</button>
+    <p data-reset-status role="status"></p>`;
+  resetDialog.showModal();
+});
+resetDialog.addEventListener('click',async e=>{
+  const button=e.target.closest('button');
+  if(!button || resetSending) return;
+  if(button.hasAttribute('data-reset-cancel')) { resetDialog.close(); return; }
+  if(!button.hasAttribute('data-reset-prepare')) return;
+  const status=resetDialog.querySelector('[data-reset-status]');
+  button.disabled=true;
+  try {
+    const challenge=await request('/api/install/reset/prepare',{});
+    if(!resetDialog.open || !button.isConnected) return;
+    status.textContent='Bevestig hieronder om de installatie definitief te wissen.';
+    button.textContent='Definitief wissen';
+    const wait=Math.max(5,Number(challenge.waitSeconds)||5);
+    const unlock=performance.now()+wait*1000;
+    const countdown=()=>{
+      const left=Math.max(0,Math.ceil((unlock-performance.now())/1000));
+      button.textContent=left?`Definitief wissen (${left})`:'Definitief wissen';
+      button.disabled=left>0;
+      if(!left) clearInterval(resetTimer);
+    };
+    button.removeAttribute('data-reset-prepare');
+    resetTimer=setInterval(countdown,150);
+    countdown();
+    button.addEventListener('click',async()=>{
+      if(resetSending || performance.now()<unlock) return;
+      resetSending=true;
+      button.disabled=true;
+      status.textContent='Reset wordt gestart…';
+      try {
+        await request('/api/install/reset/confirm',{token:challenge.token});
+        clearInstallationPreferences();
+        status.textContent='De gateway ontkoppelt bereikbare nodes en start opnieuw. Open daarna Nieuwe installatie instellen in de Hermesh-app.';
+      } catch(error) {
+        status.textContent=error.message+' Sluit dit venster en begin opnieuw.';
+        resetSending=false;
+      }
+    });
+  } catch(error) {
+    status.textContent=error.message;
+    button.disabled=false;
+  }
+});
+function updateHistoryTitle() {
+  const node=lastNodes.find(n=>Number(n.nodeId)===historyNode);
+  $('history-title').textContent=node ? 'Klimaat · '+(node.name||'Node '+node.nodeId) : 'Klimaatgeschiedenis';
+}
+function updateHistoryRange() {
+  for(const button of $('history-range').querySelectorAll('[data-hours]'))
+    button.setAttribute('aria-pressed',String(Number(button.dataset.hours)===historyHours));
+}
+function drawChart(target, data, kind) {
+  const el=$(target), points=data.points || [];
+  if(!points.length) { el.innerHTML='<p>Nog geen metingen in deze periode.</p>'; return; }
+  const width=Math.max(300,Math.round(el.clientWidth||500)), height=220;
+  const left=48, right=width-12, top=14, bottom=height-45;
+  const end=data.now, start=end-historyHours*3600;
+  const values=points.map(p=>kind==='humidity'?p[2]/10:(settings.tempUnit==='F'?p[1]/10*9/5+32:p[1]/10));
+  let low=0, high=100;
+  if(kind==='temperature') {
+    low=Math.floor(Math.min(...values)-1);
+    high=Math.ceil(Math.max(...values)+1);
+  }
+  const x=t=>left+(Math.max(start,Math.min(end,t))-start)/(end-start)*(right-left);
+  const y=v=>bottom-(v-low)/(high-low)*(bottom-top);
+  const fmt=v=>v.toLocaleString('nl-NL',{maximumFractionDigits:1});
+  let grid='', line='', dots='', previous=0;
+  for(let i=0;i<=4;i++) {
+    const v=low+(high-low)*i/4, yy=y(v);
+    grid+=`<line class="chart-grid" x1="${left}" y1="${yy}" x2="${right}" y2="${yy}"/><text class="chart-label" x="${left-7}" y="${yy+4}" text-anchor="end">${fmt(v)}</text>`;
+  }
+  const ticks=width<480?2:4;
+  for(let i=0;i<=ticks;i++) {
+    const t=start+(end-start)*i/ticks, date=new Date(t*1000), xx=x(t);
+    const anchor=i===0?'start':i===ticks?'end':'middle';
+    const time=date.toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+    const day=historyHours>=12?date.toLocaleDateString('nl-NL',{day:'2-digit',month:'2-digit'}):'';
+    grid+=`<text class="chart-label" x="${xx}" y="${bottom+19}" text-anchor="${anchor}">${time}${day?`<tspan x="${xx}" dy="15">${day}</tspan>`:''}</text>`;
+  }
+  for(let i=0;i<points.length;i++) {
+    const t=points[i][0], xx=x(t), yy=y(values[i]);
+    line+=(i===0 || t-previous>data.intervalSeconds*1.5?'M':'L')+xx.toFixed(1)+' '+yy.toFixed(1)+' ';
+    if(points.length<3 || i===points.length-1) dots+=`<circle class="chart-dot" cx="${xx}" cy="${yy}" r="3.5"/>`;
+    previous=t;
+  }
+  const unit=kind==='humidity'?'%':'°'+settings.tempUnit;
+  el.innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${kind==='humidity'?'Luchtvochtigheid':'Temperatuur'} in ${unit}, afgelopen ${historyHours} uur" class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}</svg>`;
+}
+function drawHistory() {
+  if(!historyData || historyNode===null) return;
+  drawChart('temperature-chart',historyData,'temperature');
+  drawChart('humidity-chart',historyData,'humidity');
+}
+function formatHistoryInterval(seconds) {
+  const value=Number(seconds);
+  if(!Number.isInteger(value)||value<1) return 'onbekend';
+  if(value<60) return `${value} ${value===1?'seconde':'seconden'}`;
+  if(value%3600===0) return `${value/3600} uur`;
+  if(value%60===0) {
+    const minutes=value/60;
+    return `${minutes} ${minutes===1?'minuut':'minuten'}`;
+  }
+  const minutes=Math.floor(value/60), remainder=value%60;
+  return `${minutes} min ${remainder} sec`;
+}
+async function loadClimateHistory() {
+  if(historyNode===null) return;
+  const id=historyNode, hours=historyHours, sequence=++historyRequest;
+  updateHistoryTitle();
+  $('history-status').textContent='Geschiedenis laden…';
+  try {
+    const data=await request('/api/climate/history?nodeId='+id+'&hours='+hours);
+    if(sequence!==historyRequest || id!==historyNode) return;
+    historyData=data; drawHistory();
+    $('history-status').textContent=data.points.length
+      ? `${data.points.length} metingen · ingesteld meetinterval ${formatHistoryInterval(data.intervalSeconds)} · bijgewerkt ${new Date(data.now*1000).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`
+      : 'Nog geen opgeslagen metingen voor deze periode.';
+  } catch(error) {
+    if(sequence!==historyRequest || id!==historyNode) return;
+    historyData=null;
+    $('temperature-chart').innerHTML=''; $('humidity-chart').innerHTML='';
+    $('history-status').textContent=error.message==='HTTP 503'?'Geschiedenis tijdelijk niet beschikbaar. Controleer de gatewaytijd.':'Geschiedenis kon niet worden geladen.';
+  }
+}
+$('history-range').addEventListener('click',e=>{
+  const button=e.target.closest('[data-hours]');
+  if(!button) return;
+  historyHours=Number(button.dataset.hours);
+  try { localStorage.setItem('hermeshClimateHours',String(historyHours)); } catch(_) {}
+  historyData=null;
+  $('temperature-chart').innerHTML=''; $('humidity-chart').innerHTML='';
+  updateHistoryRange(); loadClimateHistory();
+});
+let chartResizeTimer;
+window.addEventListener('resize',()=>{clearTimeout(chartResizeTimer); chartResizeTimer=setTimeout(drawHistory,150);});
+setInterval(()=>{if(historyNode!==null) loadClimateHistory();},60000);
+
+function dashboardCards() { return Array.from($('dashboard').querySelectorAll('.dashboard-card')); }
+async function loadDashboardLayout() {
+  if(dashboardReady || dashboardLoading || legacyDashboard) return;
+  const saved=readPreference(dashboardKey);
+  if(Array.isArray(saved?.cards) && Array.isArray(saved?.favorites)) {
+    dashboardLayout=saved.cards.filter(c=>c && typeof c.id==='string' && isDashboardCard(c.id) && [1,2].includes(c.span));
+    favoriteOrder=[...new Set(saved.favorites.filter(id=>typeof id==='string' && (isIoFavorite(id) || isGroupFavorite(id))))];
+    finishDashboardLoad();
+    return;
+  }
+  dashboardLoading=true;
+  try {
+    const data=await request('/api/dashboard/layout');
+    legacyDashboard=Array.isArray(data.cards)?data.cards.filter(c=>c && typeof c.id==='string' && [1,2].includes(c.span)):[];
+    importLegacyDashboard();
+  } catch(_) {
+    $('dashboard-save-status').textContent='Dashboardindeling kon niet worden geladen.';
+  } finally { dashboardLoading=false; }
+}
+function finishDashboardLoad() {
+  dashboardReady=true;
+  $('dashboard-save-status').textContent='';
+  renderNodes(lastNodes);
+  renderDashboard(lastNodes);
+  if(favoriteOrder.some(isGroupFavorite)) loadFavoriteGroups();
+}
+function importLegacyDashboard() {
+  if(!legacyDashboard || !nodesFresh || dashboardReady) return;
+  const sharedFavorites=new Set();
+  for(const node of lastNodes) for(let slot=0;slot<8;slot++) {
+    if(bit(node.favoriteMask,slot)) sharedFavorites.add(favoriteId(node.nodeId,slot));
+  }
+  favoriteOrder=[...new Set([
+    ...legacyDashboard.map(c=>c.id).filter(id=>sharedFavorites.has(id) || isGroupFavorite(id)),
+    ...sharedFavorites
+  ])];
+  dashboardLayout=[];
+  for(const card of legacyDashboard) {
+    if(isIoFavorite(card.id) || isGroupFavorite(card.id)) {
+      if(favoriteOrder.length && !dashboardLayout.some(c=>c.id==='favorites')) {
+        dashboardLayout.push({id:'favorites',span:card.span});
+      }
+    } else if(isDashboardCard(card.id)) {
+      dashboardLayout.push({id:card.id,span:card.span});
+    }
+  }
+  if(legacyDashboard.some(c=>c.id==='status')) {
+    for(const node of lastNodes) {
+      const hasClimate=(node.i2cAddresses||[]).includes(0x38) || (node.temperatureC!=null && node.humidity!=null);
+      if(hasClimate && !climateIsFavorite(node.nodeId)) dashboardLayout.push({id:'climate-'+node.nodeId,span:1});
+    }
+  }
+  legacyDashboard=null;
+  finishDashboardLoad();
+  if(!storeDashboard()) $('dashboard-save-status').textContent='Dit toestel kan de dashboardindeling niet opslaan.';
+}
+function renderFavoriteOrder(el) {
+  const entries=favoriteEntries(lastNodes);
+  const ids=favoriteOrder.filter(id=>entries.has(id));
+  el.innerHTML='<small>Volgorde favorieten</small>'+ids.map((id,i)=>{
+    const {n,slot,g}=entries.get(id);
+    return `<div class="favorite-order-row"><span>${g?esc(g.name):name(n,slot)}</span>
+      <button type="button" data-favorite-move="${id}" data-direction="-1" aria-label="Favoriet eerder" ${i===0?'disabled':''}>↑</button>
+      <button type="button" data-favorite-move="${id}" data-direction="1" aria-label="Favoriet later" ${i===ids.length-1?'disabled':''}>↓</button></div>`;
+  }).join('');
+}
+function captureDashboardLayout() {
+  const visible=dashboardCards().map(c=>({id:c.dataset.card,span:Number(c.dataset.span)||1}));
+  const ids=new Set(visible.map(c=>c.id));
+  dashboardLayout=[...visible,...dashboardLayout.filter(c=>!ids.has(c.id))];
+}
+function storeDashboard() {
+  return writePreference(dashboardKey,{cards:dashboardLayout,favorites:favoriteOrder});
+}
+function saveDashboardLayout() {
+  captureDashboardLayout();
+  dashboardDirty=!storeDashboard();
+  gatewayFeedback(dashboardDirty?'Indeling niet opgeslagen · open kaartopties om opnieuw te proberen':'Indeling opgeslagen op dit toestel',dashboardDirty);
+}
+function toggleDashboardFavorite(id) {
+  const previous=favoriteOrder;
+  favoriteOrder=favoriteOrder.includes(id)?favoriteOrder.filter(key=>key!==id):[...favoriteOrder,id];
+  if(!storeDashboard()) {
+    favoriteOrder=previous;
+    notice('Dit toestel kan de favoriet niet opslaan.',true);
+    return false;
+  }
+  renderDashboard(lastNodes);
+  return true;
+}
+// Kaartmenu en direct verplaatsen met lang indrukken.
+let dashboardPress=null, favoritePress=null, dashboardMenuCard=null, suppressDashboardClickUntil=0;
+const mobileWidthsKey='hermeshMobileCardWidthsV1';
+function mobileWidths() {
+  return readPreference(mobileWidthsKey) || {};
+}
+function applyMobileWidths() {
+  const widths=mobileWidths();
+  for(const card of dashboardCards()) card.dataset.mobileSpan=widths[card.dataset.card]===1?'1':'2';
+}
+function ensureCardMenus() {
+  for(const card of dashboardCards()) {
+    if(card.querySelector('.card-menu-trigger')) continue;
+    const b=document.createElement('button');
+    b.type='button'; b.className='card-menu-trigger'; b.textContent='⋯';
+    b.setAttribute('aria-label','Kaartopties'); b.title='Kaartopties';
+    card.append(b);
+  }
+  applyMobileWidths();
+}
+const cardDialog=document.createElement('dialog');
+cardDialog.className='card-options-dialog';
+cardDialog.innerHTML=`<div class="card-options-head"><strong>Kaartopties</strong>
+  <button type="button" data-card-action="close" aria-label="Sluiten">×</button></div>
+  <p>Houd een kaart of favoriet ingedrukt en sleep deze naar de gewenste plek. Knoppen en de thermostaatring blijven bedienbaar.</p>
+  <div class="card-options-actions">
+    <button type="button" data-card-action="up">↑ Eerder</button>
+    <button type="button" data-card-action="down">↓ Later</button>
+    <button type="button" data-card-action="small">↔ Smaller</button>
+    <button type="button" data-card-action="large">↔ Breder</button>
+  </div><button type="button" data-card-action="retry" hidden>Indeling opnieuw opslaan</button>
+  <div class="card-favorite-order"></div>`;
+document.body.append(cardDialog);
+function openCardOptions(card) {
+  if(!dashboardReady || !card || cardDialog.open) return;
+  dashboardMenuCard=card;
+  const cards=dashboardCards(), i=cards.indexOf(card);
+  cardDialog.querySelector('[data-card-action="retry"]').hidden=!dashboardDirty;
+  cardDialog.querySelector('[data-card-action="up"]').disabled=i<=0;
+  cardDialog.querySelector('[data-card-action="down"]').disabled=i>=cards.length-1;
+  const order=cardDialog.querySelector('.card-favorite-order');
+  order.replaceChildren();
+  if(card.dataset.card==='favorites') {
+    const list=document.createElement('div'); list.className='favorite-order';
+    order.append(list); renderFavoriteOrder(list);
+  }
+  cardDialog.showModal();
+}
+function moveCardBy(card,delta) {
+  const grid=$('dashboard');
+  if(delta<0 && card.previousElementSibling) grid.insertBefore(card,card.previousElementSibling);
+  else if(delta>0 && card.nextElementSibling) grid.insertBefore(card.nextElementSibling,card);
+  else return;
+  saveDashboardLayout();
+}
+cardDialog.addEventListener('close',()=>{
+  dashboardMenuCard=null;
+  renderDashboard(lastNodes);
+});
+cardDialog.addEventListener('click',e=>{
+  if(e.target===cardDialog) { cardDialog.close(); return; }
+  const b=e.target.closest('button'), card=dashboardMenuCard;
+  if(!b || !card) return;
+  if(b.dataset.favoriteMove) {
+    const entries=favoriteEntries(lastNodes), ids=favoriteOrder.filter(id=>entries.has(id));
+    const id=b.dataset.favoriteMove, index=ids.indexOf(id), target=ids[index+Number(b.dataset.direction)];
+    if(index<0 || !target) return;
+    const a=favoriteOrder.indexOf(id), z=favoriteOrder.indexOf(target);
+    [favoriteOrder[a],favoriteOrder[z]]=[favoriteOrder[z],favoriteOrder[a]];
+    renderFavoriteOrder(cardDialog.querySelector('.favorite-order'));
+    saveDashboardLayout(); return;
+  }
+  const action=b.dataset.cardAction;
+  if(!action) return;
+  if(action==='retry') { saveDashboardLayout(); cardDialog.close(); return; }
+  if(action==='up' || action==='down') moveCardBy(card,action==='up'?-1:1);
+  if(action==='small' || action==='large') {
+    const span=action==='small'?1:2;
+    if(matchMedia('(max-width:700px)').matches) {
+      const widths=mobileWidths(); widths[card.dataset.card]=span;
+      const saved=writePreference(mobileWidthsKey,widths);
+      gatewayFeedback(saved?'Kaartbreedte opgeslagen op dit toestel':'Dit toestel kan de kaartbreedte niet opslaan',!saved);
+      if(saved) applyMobileWidths();
+    } else { card.dataset.span=span; saveDashboardLayout(); }
+  }
+  cardDialog.close();
+});
+const dashboardGrid=$('dashboard');
+dashboardGrid.addEventListener('click',e=>{
+  if(e.detail!==0 && performance.now()<suppressDashboardClickUntil) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  const b=e.target.closest('.card-menu-trigger');
+  if(b) { e.preventDefault(); openCardOptions(b.closest('.dashboard-card')); }
+},true);
+function beginCardPress(card,id,x,y) {
+  if(dashboardPress || dashboardMenuCard || !dashboardReady) return;
+  const press={card,id,x,y,lastX:x,lastY:y,active:false,timer:0};
+  dashboardPress=press;
+  press.timer=setTimeout(()=>{
+    if(dashboardPress!==press) return;
+    press.active=true; press.card.classList.add('press-active');
+    dashboardDrag={card,pointer:id,active:false,frame:0,lastX:x,lastY:y,
+      order:dashboardCards().map(c=>c.dataset.card).join(',')};
+    if(navigator.vibrate) navigator.vibrate(15);
+  },500);
+}
+function moveCardPress(id,x,y,event) {
+  const p=dashboardPress;
+  if(!p || p.id!==id) return;
+  p.lastX=x; p.lastY=y;
+  const distance=Math.hypot(x-p.x,y-p.y);
+  if(!p.active) { if(distance>10) finishCardPress(id,true); return; }
+  if(event?.cancelable) event.preventDefault();
+  const drag=dashboardDrag;
+  if(!drag) return;
+  drag.lastX=x; drag.lastY=y;
+  if(!drag.active && distance>8) {
+    drag.active=true; p.card.classList.add('dragging');
+    const scroll=()=>{
+      if(dashboardDrag!==drag) return;
+      const top=document.querySelector('header').getBoundingClientRect().bottom+30;
+      const delta=drag.lastY<top?-9:drag.lastY>innerHeight-45?9:0;
+      if(delta) { window.scrollBy(0,delta); moveDashboardDrag(drag.lastX,drag.lastY); }
+      drag.frame=requestAnimationFrame(scroll);
+    };
+    drag.frame=requestAnimationFrame(scroll);
+  }
+  if(drag.active) moveDashboardDrag(x,y);
+}
+function moveDashboardDrag(x,y) {
+  const drag=dashboardDrag;
+  if(!drag?.active) return;
+  const target=document.elementFromPoint(x,y)?.closest('.dashboard-card');
+  if(!target || target===drag.card || target.parentElement!==dashboardGrid) return;
+  const a=drag.card.getBoundingClientRect(), b=target.getBoundingClientRect();
+  const after=Math.abs(a.top-b.top)<20?x>b.left+b.width/2:y>b.top+b.height/2;
+  dashboardGrid.insertBefore(drag.card,after?target.nextElementSibling:target);
+}
+function finishCardPress(id,cancel=false) {
+  const p=dashboardPress;
+  if(!p || p.id!==id) return;
+  clearTimeout(p.timer); dashboardPress=null;
+  const drag=dashboardDrag; dashboardDrag=null;
+  if(drag) cancelAnimationFrame(drag.frame);
+  p.card.classList.remove('press-active','dragging');
+  if(!p.active) return;
+  suppressDashboardClickUntil=performance.now()+700;
+  if(cancel && drag?.active) {
+    const cards=new Map(dashboardCards().map(c=>[c.dataset.card,c]));
+    for(const key of drag.order.split(',')) if(cards.has(key)) dashboardGrid.append(cards.get(key));
+  } else if(drag?.active) {
+    if(drag.order!==dashboardCards().map(c=>c.dataset.card).join(',')) saveDashboardLayout();
+  } else if(!cancel) openCardOptions(p.card);
+  if(!dashboardMenuCard) renderDashboard(lastNodes);
+}
+function favoriteRows() { return Array.from(dashboardGrid.querySelectorAll('.favorite-list > .favorite-row')); }
+function beginFavoritePress(row,id,x,y) {
+  if(favoritePress || dashboardPress || dashboardMenuCard || !dashboardReady || favoriteRows().length<2) return;
+  const press={row,id,x,y,lastX:x,lastY:y,active:false,moving:false,timer:0,frame:0,
+    order:favoriteRows().map(r=>r.dataset.favorite)};
+  favoritePress=press;
+  press.timer=setTimeout(()=>{
+    if(favoritePress!==press) return;
+    press.active=true; row.classList.add('press-active');
+    if(navigator.vibrate) navigator.vibrate(15);
+  },500);
+}
+function moveFavoritePress(id,x,y,event) {
+  const p=favoritePress;
+  if(!p || p.id!==id) return;
+  p.lastX=x; p.lastY=y;
+  const distance=Math.hypot(x-p.x,y-p.y);
+  if(!p.active) { if(distance>10) finishFavoritePress(id,true); return; }
+  if(event?.cancelable) event.preventDefault();
+  if(!p.moving && distance>8) {
+    p.moving=true; p.row.classList.add('dragging');
+    const scroll=()=>{
+      if(favoritePress!==p) return;
+      const top=document.querySelector('header').getBoundingClientRect().bottom+30;
+      const delta=p.lastY<top?-9:p.lastY>innerHeight-45?9:0;
+      if(delta) { window.scrollBy(0,delta); moveFavoriteRow(p.lastX,p.lastY); }
+      p.frame=requestAnimationFrame(scroll);
+    };
+    p.frame=requestAnimationFrame(scroll);
+  }
+  if(p.moving) moveFavoriteRow(x,y);
+}
+function moveFavoriteRow(x,y) {
+  const p=favoritePress;
+  if(!p?.moving) return;
+  const target=document.elementFromPoint(x,y)?.closest('.favorite-row');
+  if(!target || target===p.row || target.parentElement!==p.row.parentElement) return;
+  const a=p.row.getBoundingClientRect(), b=target.getBoundingClientRect();
+  const after=Math.abs(a.top-b.top)<20?x>b.left+b.width/2:y>b.top+b.height/2;
+  p.row.parentElement.insertBefore(p.row,after?target.nextElementSibling:target);
+}
+function finishFavoritePress(id,cancel=false) {
+  const p=favoritePress;
+  if(!p || p.id!==id) return;
+  clearTimeout(p.timer); cancelAnimationFrame(p.frame); favoritePress=null;
+  p.row.classList.remove('press-active','dragging');
+  if(!p.active) return;
+  suppressDashboardClickUntil=performance.now()+700;
+  if(cancel && p.moving) {
+    const rows=new Map(favoriteRows().map(r=>[r.dataset.favorite,r]));
+    for(const key of p.order) if(rows.has(key)) p.row.parentElement.append(rows.get(key));
+  } else if(p.moving) {
+    const visible=favoriteRows().map(r=>r.dataset.favorite);
+    if(visible.some((key,i)=>key!==p.order[i])) {
+      const remaining=[...visible], shown=new Set(visible);
+      favoriteOrder=favoriteOrder.map(key=>shown.has(key)?remaining.shift():key);
+      saveDashboardLayout();
+    }
+  }
+  renderDashboard(lastNodes);
+}
+dashboardGrid.addEventListener('touchstart',e=>{
+  suppressDashboardClickUntil=0;
+  const favorite=e.target.closest('.favorite-row');
+  if(favorite && e.touches.length===1 && !e.target.closest('button,input,select,a')) {
+    const t=e.changedTouches[0]; beginFavoritePress(favorite,t.identifier,t.clientX,t.clientY); return;
+  }
+  const card=e.target.closest('.dashboard-card');
+  if(!card || favorite || e.touches.length!==1 || e.target.closest('button,input,select,.thermostat-dial')) return;
+  const t=e.changedTouches[0]; beginCardPress(card,t.identifier,t.clientX,t.clientY);
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(favoritePress) {
+    const t=Array.from(e.changedTouches).find(t=>t.identifier===favoritePress.id);
+    if(t) moveFavoritePress(t.identifier,t.clientX,t.clientY,e);
+  }
+  if(!dashboardPress) return;
+  const t=Array.from(e.changedTouches).find(t=>t.identifier===dashboardPress.id);
+  if(t) moveCardPress(t.identifier,t.clientX,t.clientY,e);
+},{passive:false});
+for(const type of ['touchend','touchcancel']) document.addEventListener(type,e=>{
+  for(const t of e.changedTouches) {
+    if(favoritePress?.id===t.identifier && favoritePress.active && e.cancelable) e.preventDefault();
+    finishFavoritePress(t.identifier,type==='touchcancel');
+    if(dashboardPress?.id===t.identifier && dashboardPress.active && e.cancelable) e.preventDefault();
+    finishCardPress(t.identifier,type==='touchcancel');
+  }
+},{passive:false});
+dashboardGrid.addEventListener('pointerdown',e=>{
+  suppressDashboardClickUntil=0;
+  if(e.pointerType==='touch' || e.button!==0 || e.target.closest('button,input,select,.thermostat-dial')) return;
+  const favorite=e.target.closest('.favorite-row');
+  if(favorite) { beginFavoritePress(favorite,'mouse-'+e.pointerId,e.clientX,e.clientY); return; }
+  const card=e.target.closest('.dashboard-card');
+  if(card) beginCardPress(card,'mouse-'+e.pointerId,e.clientX,e.clientY);
+});
+document.addEventListener('pointermove',e=>{if(e.pointerType!=='touch') { moveFavoritePress('mouse-'+e.pointerId,e.clientX,e.clientY,e); moveCardPress('mouse-'+e.pointerId,e.clientX,e.clientY,e); }});
+document.addEventListener('pointerup',e=>{if(e.pointerType!=='touch') { finishFavoritePress('mouse-'+e.pointerId); finishCardPress('mouse-'+e.pointerId); }});
+document.addEventListener('pointercancel',e=>{if(e.pointerType!=='touch') { finishFavoritePress('mouse-'+e.pointerId,true); finishCardPress('mouse-'+e.pointerId,true); }});
+dashboardGrid.addEventListener('contextmenu',e=>{
+  if(e.target.closest('.dashboard-card')) e.preventDefault();
+});
+window.addEventListener('blur',()=>{if(favoritePress) finishFavoritePress(favoritePress.id,true);if(dashboardPress) finishCardPress(dashboardPress.id,true);});
+
+setInterval(()=>{if(!dashboardReady) loadDashboardLayout();},15000);
+
+async function refresh() {
+  if (refreshing || acting) return;
+  refreshing = true;
+  try {
+    const revision=pairSearch.revision, requestedAt=Date.now();
+    const statusRequest=request('/api/status').then(s=>{
+      // Negeer een antwoord dat al onderweg was toen de gebruiker op zoeken tikte.
+      if(revision===pairSearch.revision && !pairSearch.starting) syncPairSearch(s,requestedAt);
+      return s;
+    });
+    const [s,results] = await Promise.all([statusRequest,Promise.allSettled([request('/api/nodes'),request('/api/pending'),
+      location.hash==='#system'?request('/api/logs'):Promise.resolve(null),
+      location.hash==='#system' || !latestSystemInfo?request('/api/system'):Promise.resolve(null),request('/api/thermostats'),request('/api/update/status')])]);
+    failures = 0;
+    $('connection').className = 'connection online';
+    $('connection-label').textContent = 'Gateway bereikbaar';
+    $('radio').textContent = s.radioReady ? 'RFM95 gereed' : 'Niet gereed';
+    if(results[4].status==='fulfilled') applyThermostats(results[4].value);
+    if (results[0].status === 'fulfilled') {
+      lastNodes=results[0].value; watchCommands(lastNodes); renderNodes(lastNodes); renderDashboard(lastNodes); renderSystem(lastNodes); setNodesFresh(true);
+      importLegacyDashboard();
+    }
+    else setNodesFresh(false);
+    if (results[1].status === 'fulfilled') {
+      const pending = results[1].value;
+      setHTML($('pending'), pending.map(n=>`<div class="item"><span>Node ${n.nodeId} · RSSI ${n.rssi} dBm</span><span class="controls"><button data-approve="${n.nodeId}">Accepteren</button><button data-reject="${n.nodeId}">Afwijzen</button></span></div>`).join('') || (s.pairSearchActive?'Wachten op pairingverzoeken…':'Geen openstaande pairingverzoeken'));
+    }
+    if (results[2].status === 'fulfilled' && results[2].value) $('logs').textContent = results[2].value.join('\n');
+    if (results[3].status === 'fulfilled' && results[3].value) renderSystemInfo(results[3].value);
+    if (results[5].status === 'fulfilled') renderUpdateStatus(results[5].value);
+  } catch (error) {
+    setNodesFresh(false);
+    if (++failures >= 2) {
+      $('connection').className = 'connection offline';
+      $('connection-label').textContent = error.name === 'AbortError'
+        ? 'Gateway reageert te langzaam' : error.message?.startsWith('HTTP ')
+        ? 'Gatewayfout ' + error.message.slice(5) : 'Gateway niet bereikbaar';
+      $('radio').textContent = 'Onbekend';
+    }
+  } finally { refreshing = false; }
+}
+// Houd bewerkingen per formulier bij, zodat verversen geen invoer overschrijft.
+const saveStates = new WeakMap();
+let saveQueue = Promise.resolve();
+function saveStatus(group, message, kind='') {
+  const label=group.querySelector(':scope > .save-status') || group.querySelector('.save-status');
+  if(label) { label.textContent=message; label.dataset.kind=kind; }
+}
+function saveValues(group) {
+  const id=group.dataset.id;
+  switch(group.dataset.autosave) {
+    case 'gateway':
+      if(!$('setting-name').value.trim()) return null;
+      return ['/api/settings',{gatewayName:$('setting-name').value.trim()}];
+    case 'name':
+      return ['/api/node/name',{nodeId:id,name:group.querySelector('.node-name').value.trim()}];
+    case 'io':
+      return ['/api/node/config',{nodeId:id,slot:group.dataset.slot,enabled:group.querySelector('.enabled').checked?'1':'0',name:group.querySelector('.io-name').value.trim()}];
+    case 'aht':
+      return ['/api/node/aht-interval',{nodeId:id,seconds:group.querySelector('.aht-interval').value}];
+    case 'mode': {
+      const duration=group.querySelector('.duration');
+      if(!duration.validity.valid || !duration.value) return null;
+      return ['/api/node/mode',{nodeId:id,index:group.dataset.index,mode:group.querySelector('.mode').value,duration:duration.value}];
+    }
+  }
+  return null;
+}
+function queueSave(group, immediate=false) {
+  let state=saveStates.get(group);
+  if(!state) { state={revision:0,timer:null,failed:false}; saveStates.set(group,state); }
+  state.failed=false;
+  state.revision++;
+  group.dataset.dirty='1';
+  const input=group.querySelector('.node-name');
+  if(input) input.dataset.dirty='1';
+  clearTimeout(state.timer);
+  saveStatus(group,'Wijziging in afwachting…','waiting');
+  const revision=state.revision;
+  const enqueue=()=>{
+    state.timer=null;
+    saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+      if(state.revision!==revision || !group.isConnected) return;
+      const data=saveValues(group);
+      if(!data) { saveStatus(group,'Controleer de ingevulde waarde.','error'); return; }
+      saveStatus(group,'Opslaan…','waiting');
+      try {
+        if(group.dataset.autosave==='gateway') {
+          // De bestaande API vraagt ook om de gedeelde standaardwaarden.
+          const current=await request('/api/settings');
+          if(state.revision!==revision) return;
+          data[1]={...current,...data[1]};
+        }
+        const result=await request(data[0],data[1]);
+        if(state.revision!==revision) return;
+        delete group.dataset.dirty;
+        if(input) delete input.dataset.dirty;
+        if(group.dataset.autosave==='gateway') applyGatewaySettings(result,true);
+        saveStatus(group,group.dataset.autosave==='io'?'Opgeslagen op gateway · controleer nodebevestiging':'Opgeslagen','success');
+      } catch(error) {
+        if(state.revision===revision) {
+          state.failed=true;
+          saveStatus(group,'Opslaan mislukt. Wijzig het veld of verlaat het om opnieuw te proberen.','error');
+        }
+      }
+    });
+  };
+  if(immediate) enqueue(); else state.timer=setTimeout(enqueue,850);
+}
+document.addEventListener('submit', e=>{ if(e.target.matches('[data-autosave],#settings-form')) e.preventDefault(); });
+function finishIoName(row,commit) {
+  if(!row.dataset.editing) return;
+  const input=row.querySelector('.io-name'), button=row.querySelector('.io-edit-name');
+  if(!commit) input.value=input.dataset.original;
+  const changed=commit && input.value.trim()!==input.dataset.original;
+  delete row.dataset.editing;
+  delete input.dataset.original;
+  input.hidden=true; button.hidden=false;
+  updateIoEditor(row);
+  if(changed) queueSave(row,true);
+}
+$('node-list').addEventListener('click',e=>{
+  if(e.target.closest('.io-item-summary button')) { e.preventDefault(); return; }
+  const summary=e.target.closest('.io-item-summary');
+  if(summary) {
+    const current=summary.closest('.io-config-row');
+    if(!current.open) {
+      for(const row of current.closest('.node-card').querySelectorAll('.io-config-row[open]'))
+        if(row!==current) row.open=false;
+    }
+  }
+  const button=e.target.closest('.io-edit-name');
+  if(!button) return;
+  const row=button.closest('.io-fields'), input=row.querySelector('.io-name');
+  row.dataset.editing='1'; input.dataset.original=input.value;
+  button.hidden=true; input.hidden=false; input.focus(); input.select();
+});
+$('node-list').addEventListener('keydown',e=>{
+  if(!e.target.matches('.io-name') || !['Enter','Escape'].includes(e.key)) return;
+  e.preventDefault();
+  const row=e.target.closest('.io-fields');
+  finishIoName(row,e.key==='Enter');
+  row.querySelector('.io-edit-name').focus();
+});
+$('node-list').addEventListener('focusout',e=>{
+  if(e.target.matches('.io-name')) finishIoName(e.target.closest('.io-fields'),true);
+});
+document.addEventListener('input', e=>{
+  const group=e.target.closest('[data-autosave]');
+  const io=e.target.closest('.io-fields');
+  if(e.target.matches('.io-name')) return;
+  if(io) updateIoEditor(io);
+  if(e.target===$('setting-transparency')) setAppearance(appearanceValues());
+  if(group && !e.target.matches('select, input[type=checkbox]')) queueSave(group);
+});
+document.addEventListener('change', e=>{
+  const group=e.target.closest('[data-autosave]');
+  const io=e.target.closest('.io-fields');
+  if(io) updateIoEditor(io);
+  if(group?.dataset.autosave==='mode' && e.target.matches('.mode'))
+    group.querySelector('.duration-label').hidden=e.target.value!=='momentary';
+  if(e.target.closest('#device-appearance')) saveDeviceAppearance();
+  if(group && e.target.matches('select, input[type=checkbox]')) queueSave(group,true);
+});
+$('reset-appearance').addEventListener('click',()=>{
+  syncAppearanceFields({...appearanceDefaults,tempUnit:$('setting-unit').value});
+  saveDeviceAppearance();
+});
+document.addEventListener('focusout', e=>{
+  const group=e.target.closest('[data-autosave]');
+  const state=group && saveStates.get(group);
+  if(group && group.dataset.dirty && state && (state.failed || (state.timer!==null && e.target.matches('input:not([type=checkbox])')))) queueSave(group,true);
+});
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-climate-favorite]');
+  if(!button || !nodesFresh || !dashboardReady || dashboardDirty || climateFavoriteBusy || dashboardEditing) return;
+  const id=Number(button.dataset.climateFavorite), key='climate-'+id;
+  if(!lastNodes.some(n=>n.nodeId===id)) return;
+  const previous=dashboardLayout.map(c=>({...c}));
+  climateFavoriteBusy=true;
+  if(climateIsFavorite(id)) dashboardLayout=dashboardLayout.filter(c=>c.id!==key);
+  else dashboardLayout.push({id:key,span:1});
+  if(!storeDashboard()) {
+    dashboardLayout=previous;
+    notice('Dit toestel kan de klimaatfavoriet niet opslaan.',true);
+  } else notice('Klimaatfavoriet bijgewerkt.');
+  climateFavoriteBusy=false;
+  renderNodes(lastNodes); renderDashboard(lastNodes);
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b || acting || !nodesFresh) return;
+  const d = b.dataset;
+  let path, values;
+  if (d.favorite !== undefined) {
+    if(dashboardReady && toggleDashboardFavorite(favoriteId(d.id,d.favorite))) renderNodes(lastNodes);
+    return;
+  }
+  if (d.groupOutput !== undefined) { path='/api/automation/group/run'; values={id:d.groupOutput,on:d.state}; }
+  else if (d.output !== undefined) { path='/api/node/output'; values={nodeId:d.id,index:d.index,state:d.output}; }
+  else if (d.i2c !== undefined) { path='/api/node/i2c'; values={nodeId:d.id,enabled:d.i2c}; }
+  else if (d.i2cScan !== undefined) { path='/api/node/i2c/scan'; values={nodeId:d.i2cScan}; }
+  else if (d.approve !== undefined) { path='/api/pair/approve'; values={nodeId:d.approve}; }
+  else if (d.reject !== undefined) { path='/api/pair/reject'; values={nodeId:d.reject}; }
+  else if (d.remove !== undefined) {
+    const node=lastNodes.find(n=>String(n.nodeId)===String(d.remove));
+    if (!confirm(node?.revoked?'De node kon de ontkoppeling niet bevestigen. Deze oude registratie definitief verwijderen?':'Deze node ontkoppelen en verwijderen?')) return;
+    path='/api/node/remove'; values={nodeId:d.remove};
+  } else return;
+  acting = true; b.disabled = true;
+  try {
+    const result=await request(path, values);
+    if(d.groupOutput!==undefined) {
+      const id=Number(d.groupOutput);
+      const group=dashboardGroups.find(item=>Number(item.id)===id);
+      const members=(group?.members||[]).filter(item=>item.slot>=4).map(item=>{
+        const n=lastNodes.find(node=>Number(node.nodeId)===Number(item.node));
+        return {node:Number(item.node),index:item.slot-4,previous:n?.outputSequence?.[item.slot-4]??0};
+      });
+      if(members.length) {
+        groupPending.set(id,{members,started:Date.now()}); renderDashboard(lastNodes);
+        gatewayFeedback('Groep schakelt…');
+      } else gatewayFeedback('Groepsopdracht ingepland');
+    }
+    if(d.pulse==='1') updatePulseWindow(d.id,d.index,d.output==='1');
+    if(d.output!==undefined) {
+      const seq=Number(result.sequence);
+      if(Number.isInteger(seq) && seq>0) {
+        outputCommands.set(outputKey(d.id,d.index),{node:Number(d.id),index:Number(d.index),sequence:seq,started:Date.now(),status:'pending'});
+        gatewayFeedback('Schakelt…');
+      } else gatewayFeedback('Geen opdrachtbevestiging beschikbaar',true);
+    }
+    else if(d.groupOutput===undefined) notice(d.i2cScan!==undefined?'I²C-scan aangevraagd.':d.i2c !== undefined ? 'Opgeslagen. Wachten op bevestiging van de node.' : 'Opdracht verstuurd.');
+  } catch (error) {
+    if(d.output!==undefined || d.groupOutput!==undefined) gatewayFeedback('Schakelen mislukt · '+error.message,true);
+    else notice('Actie mislukt · ' + error.message, true);
+  }
+  finally { acting = false; b.disabled = false; await refresh(); }
+});
+pairSearchButton.addEventListener('click',async()=>{
+  if(pairSearchButton.disabled) return;
+  pairSearch.starting=true;
+  pairSearch.revision++;
+  renderPairSearchState();
+  try {
+    const result=await request('/api/pair/search',{});
+    pairSearch.active=true;
+    pairSearch.endAt=Date.now()+(Number(result.seconds)||60)*1000;
+  } catch(error) {
+    notice('Zoeken kon niet starten · '+error.message,true);
+  } finally {
+    pairSearch.starting=false;
+    pairSearch.revision++;
+    renderPairSearchState();
+    refresh();
+  }
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden && location.hash==='#nodes') {
+    if(pairSearch.endAt) renderPairSearchState();
+    refresh();
+  }
+});
+async function startDashboard() {
+  syncAppearanceFields(displayPreferences(deviceAppearance || gatewaySettings));
+  if(deviceAppearance) applyDisplaySettings();
+  await Promise.allSettled([loadSettings().then(loadDashboardLayout),refresh()]);
+  checkDailyReport();
+}
+startDashboard(); setInterval(refresh, 10000);
+
+function autoNode(id) { return lastNodes.find(n=>Number(n.nodeId)===Number(id)); }
+function autoIoLabel(id,slot) {
+  const n=autoNode(id), title=slot<4?'Input '+(slot+1):'Output '+(outputSlots.indexOf(slot)+1);
+  return (n?(n.name||'Node '+id):'Node '+id)+' · '+title+(n?' · '+(n.names[slot]||pins[slot]):'');
+}
+function autoOutputLabel(id,index) { return autoIoLabel(id,index+4); }
+function autoSourceLabel(r) {
+  if(r.trigger===3) return 'Tijdschema';
+  const n=autoNode(r.source), node=n?(n.name||'Node '+r.source):'Node '+r.source;
+  return r.trigger===0?autoIoLabel(r.source,r.slot):node+' · '+(r.trigger===1?'Temperatuur':'Luchtvochtigheid');
+}
+function autoTargetLabel(r) {
+  return r.groupTarget?(automationData.groups.find(g=>g.id===r.target)?.name||'Groep '+r.target):
+    autoOutputLabel(r.target,r.output);
+}
+function autoButton(action,id,label,extra='') {
+  return '<button type="button" data-auto-action="'+action+'" data-id="'+id+'" '+extra+'>'+label+'</button>';
+}
+function renderAutomation() {
+  if(!automationData || automationEditing) return;
+  const a=automationData;
+  const signature=JSON.stringify([a,favoriteOrder.filter(id=>id.startsWith('group-')),lastNodes.map(n=>[n.nodeId,n.name,n.names,n.i2cAddresses])]);
+  if(signature===automationSignature) return;
+  automationSignature=signature;
+  $('automation-groups').innerHTML=a.groups.map(g=>{
+    const outputs=g.members.filter(m=>m.slot>=4).length;
+    const favorite=favoriteOrder.includes('group-'+g.id);
+    return '<article class="automation-card"><div class="automation-card-head"><strong>'+esc(g.name)+'</strong>'+
+      '<button type="button" class="star '+(favorite?'selected':'')+'" data-auto-action="favorite-group" data-id="'+g.id+
+      '" aria-pressed="'+favorite+'" aria-label="'+(favorite?'Verwijder groep uit favorieten':'Maak groep favoriet')+'">'+
+      (favorite?'★':'☆')+'</button></div><ul>'+
+      g.members.map(m=>'<li>'+esc(autoIoLabel(m.node,m.slot))+'</li>').join('')+'</ul><div class="automation-actions">'+
+      autoButton('edit-group',g.id,'Bewerken')+autoButton('delete-group',g.id,'Verwijderen')+
+      (outputs?autoButton('run-group',g.id,'Alles aan','data-on="1"')+autoButton('run-group',g.id,'Alles uit','data-on="0"'):'')+
+      '</div></article>';
+  }).join('')||'<p>Nog geen groepen gemaakt.</p>';
+  $('automation-rules').innerHTML=a.rules.map(r=>{
+    const condition=r.trigger===3?
+      String(Math.floor(r.minute/60)).padStart(2,'0')+':'+String(r.minute%60).padStart(2,'0')+
+        ' · '+['ma','di','wo','do','vr','za','zo'].filter((_,i)=>bit(r.days,i)).join(', '):
+      autoSourceLabel(r)+(r.above?' ≥ ':' ≤ ')+r.threshold+([' ADC',' °C',' %'][r.trigger]||'')+
+        (r.hold?' · '+r.hold+' s':'');
+    const run=r.lastRun?new Date(r.lastRun*1000).toLocaleString('nl-NL'):'Nog niet uitgevoerd';
+    const result=r.queueFull?'Wachtrij vol':r.pending?'Wacht op verzending':
+      r.failed?'Verzonden '+r.sent+' · mislukt '+r.failed:r.runs?'Verzonden '+r.sent:'';
+    return '<article class="automation-card"><div class="automation-card-head"><strong>'+esc(r.name)+'</strong>'+
+      '<span class="auto-state">'+(r.enabled?'Ingeschakeld':'Uitgeschakeld')+'</span></div>'+
+      '<p>'+esc(condition)+' → '+esc(autoTargetLabel(r))+' '+(r.on?'aan':'uit')+'</p>'+
+      '<small>'+esc(run)+(result?' · '+esc(result):'')+'</small><div class="automation-actions">'+
+      autoButton('toggle-rule',r.id,r.enabled?'Uitschakelen':'Inschakelen')+
+      autoButton('edit-rule',r.id,'Bewerken')+autoButton('delete-rule',r.id,'Verwijderen')+
+      '</div></article>';
+  }).join('')||'<p>Nog geen automatiseringen gemaakt.</p>';
+  const blocked=!a.storageOk;
+  for(const b of $('automation-view').querySelectorAll('[data-auto-action="new-group"],[data-auto-action="new-rule"]')) b.disabled=blocked;
+  if(blocked) $('automation-message').textContent='Opslag ongeldig. Controleer de gatewayopslag voordat je wijzigingen maakt.';
+}
+function applyDashboardGroups(groups) {
+  if(!Array.isArray(groups)) return;
+  dashboardGroups=groups;
+  if(dashboardReady) {
+    const current=new Set(groups.map(g=>'group-'+g.id));
+    const available=favoriteOrder.filter(id=>!isGroupFavorite(id) || current.has(id));
+    if(available.length!==favoriteOrder.length) {
+      favoriteOrder=available;
+      storeDashboard();
+    }
+  }
+  renderDashboard(lastNodes);
+}
+async function loadFavoriteGroups() {
+  try { const data=await request('/api/automation'); applyDashboardGroups(data.groups); }
+  catch(_) { /* Bewaar de favorieten als de gateway tijdelijk onbereikbaar is. */ }
+}
+async function loadAutomation() {
+  const id=++automationLoad;
+  try {
+    const data=await request('/api/automation');
+    if(id!==automationLoad || !['#automation','#groups'].includes(location.hash)) return;
+    automationData=data; applyDashboardGroups(data.groups); renderAutomation();
+  } catch(_) {
+    if(id===automationLoad && ['#automation','#groups'].includes(location.hash))
+      $('automation-message').textContent='Automatiseringen niet bereikbaar. Controleer de gatewayfirmware en verbinding.';
+  }
+}
+function autoEditor(html) {
+  automationEditing=true;
+  const el=$('automation-editor'); el.innerHTML=html; el.hidden=false;
+  el.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function closeAutoEditor() {
+  automationEditing=false; $('automation-editor').hidden=true; $('automation-editor').innerHTML='';
+  automationSignature=''; renderAutomation();
+}
+function groupEditor(g) {
+  const selected=new Set((g?.members||[]).map(m=>m.node+':'+m.slot));
+  const nodes=lastNodes.filter(n=>!n.revoked && n.paired!==false);
+  const members=nodes.map(n=>'<fieldset><legend>'+esc(n.name||'Node '+n.nodeId)+'</legend>'+
+    [0,1,2,3,...outputSlots].map(slot=>{
+      const key=n.nodeId+':'+slot;
+      return '<label class="auto-check"><input type="checkbox" name="member" value="'+key+'" '+
+        (selected.has(key)?'checked':'')+'> '+esc(autoIoLabel(n.nodeId,slot))+'</label>';
+    }).join('')+'</fieldset>').join('');
+  autoEditor('<form id="auto-form" data-kind="group" data-id="'+(g?.id||0)+'"><h2>'+(g?'Groep bewerken':'Groep maken')+
+    '</h2><label>Groepsnaam <input name="name" maxlength="24" required value="'+esc(g?.name||'')+'"></label>'+
+    '<p>Selecteer de gewenste IO’s. Groepsbediening schakelt alleen outputs.</p>'+
+    (members||'<p>Er zijn nog geen gekoppelde nodes.</p>')+
+    '<div class="automation-actions"><button type="submit">Opslaan</button>'+
+    autoButton('cancel',0,'Annuleren')+'</div><small class="auto-error" role="alert"></small></form>');
+}
+function option(value,label,selected) {
+  return '<option value="'+esc(value)+'" '+(String(value)===String(selected)?'selected':'')+'>'+esc(label)+'</option>';
+}
+function sourceOptions(trigger,selected='') {
+  return lastNodes.filter(n=>!n.revoked && n.paired!==false).map(n=>{
+    if(trigger===0) return [0,1,2,3].map(slot=>option(n.nodeId+':'+slot,autoIoLabel(n.nodeId,slot),selected)).join('');
+    if(!n.i2cEnabled || !((n.i2cAddresses||[]).includes(0x38) || n.temperatureC!=null)) return '';
+    return option(n.nodeId,(n.name||'Node '+n.nodeId)+' · '+(trigger===1?'Temperatuur':'Luchtvochtigheid'),selected);
+  }).join('');
+}
+function targetOptions(selected='') {
+  const groups=(automationData?.groups||[]).filter(g=>g.members.some(m=>m.slot>=4))
+    .map(g=>option('g:'+g.id,'Groep · '+g.name,selected)).join('');
+  const outputs=lastNodes.filter(n=>!n.revoked && n.paired!==false).map(n=>outputSlots.map(slot=>
+    option('o:'+n.nodeId+':'+(slot-4),autoIoLabel(n.nodeId,slot),selected)).join('')).join('');
+  return groups+outputs;
+}
+function updateRuleFields(form,initial=false) {
+  const trigger=Number(form.elements.trigger.value), schedule=trigger===3;
+  form.querySelector('.auto-schedule').hidden=!schedule;
+  form.querySelector('.auto-threshold').hidden=schedule;
+  for(const field of form.querySelectorAll('.auto-threshold input,.auto-threshold select')) field.disabled=schedule;
+  for(const field of form.querySelectorAll('.auto-schedule input')) field.disabled=!schedule;
+  if(!schedule && !initial) {
+    form.elements.source.innerHTML=sourceOptions(trigger);
+    form.elements.threshold.value=[512,25,65][trigger];
+    form.elements.hysteresis.value=[10,1,3][trigger];
+  }
+  form.elements.threshold.min=[0,-40,0,0][trigger];
+  form.elements.threshold.max=[1023,85,100,100][trigger];
+  form.elements.hysteresis.max=[1023,125,100,100][trigger];
+  form.querySelector('.auto-unit').textContent=['ADC','°C','%',''][trigger];
+}
+function ruleEditor(r) {
+  const trigger=r?.trigger??1, source=trigger===0?(r?.source+':'+r?.slot):String(r?.source||'');
+  const target=r?(r.groupTarget?'g:'+r.target:'o:'+r.target+':'+r.output):'';
+  const minute=r?.minute??480, days=r?.days??127;
+  autoEditor('<form id="auto-form" data-kind="rule" data-id="'+(r?.id||0)+'"><h2>'+
+    (r?'Automatisering bewerken':'Automatisering maken')+'</h2>'+
+    '<label>Naam <input name="name" maxlength="24" required value="'+esc(r?.name||'')+'"></label>'+
+    '<label>Wanneer <select name="trigger">'+['Analoge input','Temperatuur AHT10','Luchtvochtigheid AHT10','Tijdschema'].map((v,i)=>option(i,v,trigger)).join('')+'</select></label>'+
+    '<div class="auto-threshold"><label>Bron <select name="source">'+sourceOptions(trigger===3?0:trigger,source)+'</select></label>'+
+    '<label>Voorwaarde <select name="above">'+option(1,'Boven of gelijk aan',r?.above===false?0:1)+option(0,'Onder of gelijk aan',r?.above===false?0:1)+'</select></label>'+
+    '<label>Drempel (<span class="auto-unit"></span>) <input name="threshold" type="number" step="any" required value="'+(r?.threshold??[512,25,65,0][trigger])+'"></label>'+
+    '<label>Hysterese <input name="hysteresis" type="number" min="0" step="any" required value="'+(r?.hysteresis??[10,1,3,0][trigger])+'"></label>'+
+    '<label>Minimale duur (seconden) <input name="hold" type="number" min="0" max="3600" required value="'+(r?.hold||0)+'"></label>'+
+    '<small>De regel reageert na het overschrijden van de drempel. Hysterese bepaalt wanneer de regel opnieuw klaarstaat.</small></div>'+
+    '<div class="auto-schedule"><label>Tijd <input name="time" type="time" required value="'+String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')+'"></label>'+
+    '<fieldset><legend>Weekdagen</legend><div class="auto-days">'+['Ma','Di','Wo','Do','Vr','Za','Zo'].map((d,i)=>
+      '<label class="auto-check"><input type="checkbox" name="day" value="'+(1<<i)+'" '+(bit(days,i)?'checked':'')+'> '+d+'</label>').join('')+'</div></fieldset></div>'+
+    '<label>Schakel doel <select name="target" required>'+targetOptions(target)+'</select></label>'+
+    '<label>Actie <select name="on">'+option(1,'Aan',r?.on===false?0:1)+option(0,'Uit',r?.on===false?0:1)+'</select></label>'+
+    '<p>Na opslaan staat de automatisering uit. Schakel haar daarna in.</p>'+
+    '<div class="automation-actions"><button type="submit">Opslaan</button>'+autoButton('cancel',0,'Annuleren')+
+    '</div><small class="auto-error" role="alert"></small></form>');
+  const form=$('auto-form'); updateRuleFields(form,true);
+}
+async function autoAction(action,id,on) {
+  const a=automationData;
+  if(action==='cancel') { closeAutoEditor(); return; }
+  if(!a || !a.storageOk) return;
+  const g=a.groups.find(x=>x.id===id), r=a.rules.find(x=>x.id===id);
+  if(action==='favorite-group' && g) {
+    if(!dashboardReady || dashboardDirty) return;
+    if(toggleDashboardFavorite('group-'+id)) {
+      automationSignature=''; renderAutomation();
+      $('automation-message').textContent='Favorieten op dit toestel bijgewerkt.';
+    }
+    return;
+  }
+  if(action==='new-group') return groupEditor(null);
+  if(action==='new-rule') return ruleEditor(null);
+  if(action==='edit-group' && g) {
+    if(a.rules.some(x=>x.enabled && x.groupTarget && x.target===id)) {
+      $('automation-message').textContent='Schakel eerst de automatiseringen uit die deze groep gebruiken.'; return;
+    }
+    return groupEditor(g);
+  }
+  if(action==='edit-rule' && r) return ruleEditor(r);
+  let path, values;
+  if(action==='delete-group' && g && confirm('Groep '+g.name+' verwijderen?')) {
+    path='/api/automation/group/delete'; values={id};
+  } else if(action==='delete-rule' && r && confirm('Automatisering '+r.name+' verwijderen?')) {
+    path='/api/automation/rule/delete'; values={id};
+  } else if(action==='toggle-rule' && r) {
+    if(!r.enabled && !confirm('Automatisering '+r.name+' inschakelen? Deze kan outputs schakelen.')) return;
+    path='/api/automation/rule/enable'; values={id,enabled:r.enabled?0:1};
+  } else if(action==='run-group' && g) {
+    if(!confirm('Alle outputs in '+g.name+' '+(on?'aan':'uit')+' schakelen?')) return;
+    path='/api/automation/group/run'; values={id,on:on?1:0};
+  } else return;
+  try {
+    const result=await request(path,values);
+    $('automation-message').textContent=action==='run-group'?result.queued+' schakelopdrachten in de wachtrij.':'Opgeslagen.';
+    await loadAutomation();
+  } catch(e) { $('automation-message').textContent='Mislukt · '+e.message; }
+}
+$('automation-view').addEventListener('click',e=>{
+  const b=e.target.closest('[data-auto-action]');
+  if(b) autoAction(b.dataset.autoAction,Number(b.dataset.id),Number(b.dataset.on));
+});
+$('automation-view').addEventListener('change',e=>{
+  if(e.target.matches('#auto-form [name="trigger"]')) updateRuleFields($('auto-form'));
+});
+$('automation-view').addEventListener('submit',async e=>{
+  if(e.target.id!=='auto-form') return;
+  e.preventDefault();
+  const form=e.target, f=new FormData(form), error=form.querySelector('.auto-error');
+  const name=String(f.get('name')||'').trim();
+  let path, values;
+  if(form.dataset.kind==='group') {
+    const members=f.getAll('member');
+    if(!members.length || members.length>16) { error.textContent='Kies 1 tot 16 IO’s.'; return; }
+    path='/api/automation/group'; values={id:form.dataset.id,name,members:members.join(',')};
+  } else {
+    const trigger=Number(f.get('trigger')), source=String(f.get('source')||'').split(':');
+    const target=String(f.get('target')||'').split(':'), time=String(f.get('time')||'08:00').split(':').map(Number);
+    if(!target[1] || (trigger!==3 && !source[0])) { error.textContent='Kies een geldige bron en een doel.'; return; }
+    const days=f.getAll('day').reduce((a,v)=>a+Number(v),0);
+    if(trigger===3 && !days) { error.textContent='Kies minstens één weekdag.'; return; }
+    path='/api/automation/rule';
+    values={id:form.dataset.id,name,trigger,source:trigger===3?0:source[0],slot:trigger===0?source[1]:0,
+      above:f.get('above')||1,threshold:f.get('threshold')||0,hysteresis:f.get('hysteresis')||0,
+      hold:f.get('hold')||0,minute:time[0]*60+time[1],days,groupTarget:target[0]==='g'?1:0,
+      target:target[1],output:target[0]==='o'?target[2]:0,on:f.get('on')};
+  }
+  const submit=form.querySelector('[type=submit]'); submit.disabled=true;
+  try {
+    await request(path,values); closeAutoEditor();
+    $('automation-message').textContent='Opgeslagen.'; await loadAutomation();
+  } catch(e) { error.textContent='Opslaan mislukt · '+e.message; }
+  finally { submit.disabled=false; }
+});
+setInterval(()=>{
+  if(['#automation','#groups'].includes(location.hash) && !automationEditing) loadAutomation();
+},10000);
+setInterval(()=>{
+  if(location.hash!=='#automation' && favoriteOrder.some(id=>id.startsWith('group-'))) loadFavoriteGroups();
+},30000);
+
+const thermostatStates=['Uitgeschakeld','Wacht op recente temperatuur','Uitgang offline of niet beschikbaar',
+  'Wacht op minimale schakeltijd','Verwarmt','Koelt','Stand-by','Schakelt'];
+const thermostatState=t=>thermostatStates[t.status]||'Onbekend';
+const displayTemperature=c=>settings.tempUnit==='F'?c*9/5+32:c;
+const celsiusTemperature=v=>settings.tempUnit==='F'?(v-32)*5/9:v;
+const formatTemperature=c=>displayTemperature(c).toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1})+' °'+settings.tempUnit;
+const halfTemperature=v=>Math.round(v*2)/2;
+const dialMin=()=>displayTemperature(5), dialMax=()=>displayTemperature(35);
+const dialClamp=v=>Math.max(dialMin(),Math.min(dialMax(),halfTemperature(v)));
+const dialAngle=v=>-135+270*(v-dialMin())/(dialMax()-dialMin());
+const dialPoint=(angle,r)=>({x:120+Math.sin(angle*Math.PI/180)*r,y:120-Math.cos(angle*Math.PI/180)*r});
+const dialNumber=v=>v.toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1});
+const dialStatus=t=>[4,5].includes(t.status)?thermostatState(t)+(t.woodActive?' · houtkachelstand':''):
+  thermostatState(t)+' · '+(t.woodActive?'houtkachelstand':t.mode?'Koelen':'Verwarmen');
+function measuredDialText(t,nodes) {
+  const sensor=nodes.find(n=>Number(n.nodeId)===(t.woodActive?t.woodSensor:t.sensor));
+  return sensor?.temperatureC==null?'Geen recente meting':
+    'Huidige temp. '+dialNumber(halfTemperature(displayTemperature(sensor.temperatureC)))+' °'+settings.tempUnit+
+    (t.woodActive?' · '+(sensor.name||'tweede sensor'):'');
+}
+function compactMeasuredDialText(t,nodes) {
+  return measuredDialText(t,nodes).replace('Huidige temp.','Nu').replace('Geen recente meting','Geen meting');
+}
+function thermostatToggleLabel(enabled) {
+  return `<span class="wide-label">${enabled?'Uitschakelen':'Inschakelen'}</span><span class="compact-label">${enabled?'Uit':'Aan'}</span>`;
+}
+function dialTicks(value) {
+  const angle=dialAngle(value);
+  let html='';
+  for(let i=0;i<=90;i++) {
+    const a=-135+i*3, p=dialPoint(a,i%5===0?102:105), q=dialPoint(a,113);
+    html+=`<line data-angle="${a}" class="${a<=angle?'active':''}" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>`;
+  }
+  const p=dialPoint(angle,108);
+  return `<svg viewBox="0 0 240 240" aria-hidden="true">${html}<circle class="dial-thumb" cx="${p.x}" cy="${p.y}" r="4"/></svg>`;
+}
+function updateThermostatDial(dial,t,nodes,value) {
+  const angle=dialAngle(value), point=dialPoint(angle,108);
+  dial.querySelector('.dial-value').textContent=dialNumber(value);
+  dial.querySelector('.dial-measured').textContent=measuredDialText(t,nodes);
+  dial.querySelector('.dial-measured-compact').textContent=compactMeasuredDialText(t,nodes);
+  dial.setAttribute('aria-valuenow',String(value));
+  dial.setAttribute('aria-valuetext',dialNumber(value)+' graden '+settings.tempUnit);
+  dial.setAttribute('aria-disabled',String(thermostatBusy.has(t.id)||t.woodActive));
+  dial.tabIndex=t.woodActive?-1:0;
+  for(const line of dial.querySelectorAll('line')) line.classList.toggle('active',Number(line.dataset.angle)<=angle);
+  const thumb=dial.querySelector('.dial-thumb');
+  thumb.setAttribute('cx',point.x); thumb.setAttribute('cy',point.y);
+  const status=dial.closest('.dashboard-card')?.querySelector('[data-thermo-status]');
+  if(status) status.textContent=dialStatus(t);
+  const card=dial.closest('.dashboard-card');
+  if(card) {
+    for(const button of card.querySelectorAll('[data-thermo-step]')) button.disabled=thermostatBusy.has(t.id)||t.woodActive;
+    for(const button of card.querySelectorAll('[data-thermo-toggle],[data-thermo-wood]')) button.disabled=thermostatBusy.has(t.id);
+    const toggle=card.querySelector('[data-thermo-toggle]');
+    if(toggle) toggle.innerHTML=thermostatToggleLabel(t.enabled);
+  }
+}
+function thermostatCard(t,nodes) {
+  const target=t.woodActive?displayTemperature(t.woodTarget10/10):
+    thermostatPreviews.get(t.id)??displayTemperature(t.target10/10), busy=thermostatBusy.has(t.id);
+  return `<h2>Thermostaat · ${esc(t.name)}</h2>
+    ${t.woodSensor?`<div class="wood-control"><strong>Houtkachelstand${t.woodActive?' · actief':''}</strong>
+      <div class="wood-options" role="group" aria-label="Houtkachelstand">
+      ${[[1,'Auto'],[2,'Aan'],[0,'Uit']].map(([value,label])=>`<button type="button" data-thermo-wood="${value}" data-id="${t.id}"
+        aria-pressed="${t.woodSelection===value}" ${busy?'disabled':''}>${label}</button>`).join('')}</div></div>`:''}
+    <div class="thermostat-dial" data-id="${t.id}" role="slider" tabindex="${t.woodActive?'-1':'0'}" aria-label="Ingestelde temperatuur"
+      aria-valuemin="${dialMin()}" aria-valuemax="${dialMax()}" aria-valuenow="${target}"
+      aria-valuetext="${dialNumber(target)} graden ${settings.tempUnit}" aria-disabled="${busy||t.woodActive}">
+      ${dialTicks(target)}<div class="dial-face"><div class="dial-setting"><strong class="dial-value">${dialNumber(target)}</strong>
+      <span>°${settings.tempUnit}</span></div><small class="dial-measured wide-label">${measuredDialText(t,nodes)}</small><small class="dial-measured-compact compact-label">${compactMeasuredDialText(t,nodes)}</small></div>
+    </div>
+    <div class="thermostat-adjust">${t.woodActive?'<small>Vaste temperatuur · wijzigen bij thermostaat bewerken</small>':
+      `<button type="button" data-thermo-step="-1" data-id="${t.id}" aria-label="Temperatuur lager" ${busy?'disabled':''}>−</button>
+      <small><span class="wide-label">Insteltemperatuur</span><span class="compact-label">Instellen</span></small><button type="button" data-thermo-step="1" data-id="${t.id}" aria-label="Temperatuur hoger" ${busy?'disabled':''}>+</button>`}</div>
+    <div class="thermostat-footer"><small data-thermo-status>${esc(dialStatus(t))}</small>
+    <div class="thermostat-card-actions"><button type="button" data-thermo-history="${t.id}"><span class="wide-label">Geschiedenis</span><span class="compact-label">Historie</span></button>
+    <button type="button" data-thermo-toggle="${t.id}" ${busy?'disabled':''}>${thermostatToggleLabel(t.enabled)}</button></div></div>`;
+}
+const thermostatHistoryDialog=document.createElement('dialog');
+thermostatHistoryDialog.className='card-options-dialog thermostat-history-dialog';
+document.body.append(thermostatHistoryDialog);
+let thermostatHistoryRequest=0;
+let thermostatHours=Number(readPreference('hermeshThermostatHours'))||1;
+if(![1,4,12,24].includes(thermostatHours)) thermostatHours=1;
+let thermostatHistoryData=null;
+function closeThermostatHistory() {
+  thermostatHistoryRequest++;
+  if(thermostatHistoryDialog.open) thermostatHistoryDialog.close();
+}
+function drawThermostatHistory() {
+  const data=thermostatHistoryData;
+  const el=thermostatHistoryDialog.querySelector('.thermostat-history-chart');
+  if(!data || !el) return;
+  const end=data.now, start=end-thermostatHours*3600;
+  const events=data.events.filter(e=>e.timestamp<=end);
+  const visible=events.filter(e=>e.timestamp>=start);
+  const previous=events.slice().reverse().find(e=>e.timestamp<start);
+  const points=previous?[{timestamp:start,on:previous.on},...visible]:visible;
+  if(!points.length) {
+    el.innerHTML='<p>Geen bevestigde uitgangsstand in deze periode.</p>';
+  } else {
+    const width=Math.max(300,Math.round(el.clientWidth||500)), height=170, left=66, right=width-16;
+    const x=t=>left+(t-start)/(end-start)*(right-left);
+    const y=on=>on?23:113;
+    const axis=[false,true].map(on=>`<line class="chart-grid" x1="${left}" y1="${y(on)}" x2="${right}" y2="${y(on)}"/>
+      <text class="chart-label" x="${left-7}" y="${y(on)+4}" text-anchor="end">${on?'Aan (1)':'Uit (0)'}</text>`).join('');
+    let labels='';
+    const ticks=width<480?2:4;
+    for(let i=0;i<=ticks;i++) {
+      const stamp=start+(end-start)*i/ticks;
+      const time=new Date(stamp*1000).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+      const day=new Date(stamp*1000).toLocaleDateString('nl-NL',{day:'2-digit',month:'2-digit'});
+      const anchor=i===0?'start':i===ticks?'end':'middle';
+      labels+=`<text class="chart-label" x="${x(stamp)}" y="135" text-anchor="${anchor}">${time}
+        ${thermostatHours>=12?`<tspan x="${x(stamp)}" dy="15">${day}</tspan>`:''}</text>`;
+    }
+    let path=`M ${x(points[0].timestamp)} ${y(points[0].on)}`;
+    for(const point of points.slice(1)) path+=` H ${x(point.timestamp)} V ${y(point.on)}`;
+    path+=` H ${right}`;
+    el.innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Uitgang aan of uit, afgelopen ${thermostatHours} uur">${axis}${labels}<path class="chart-line" d="${path}"/></svg>`;
+  }
+  const list=thermostatHistoryDialog.querySelector('.thermostat-history-list');
+  list.innerHTML=visible.slice().reverse().map(event=>{
+    const date=new Date(event.timestamp*1000);
+    return `<li><time datetime="${date.toISOString()}">${esc(date.toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}))}</time>
+      <strong class="${event.on?'history-on':'history-off'}">${event.on?'Aan (1)':'Uit (0)'}</strong></li>`;
+  }).join('');
+  thermostatHistoryDialog.querySelector('[data-thermo-history-status]').textContent=visible.length?
+    `${visible.length} geregistreerde standen in deze periode`:'Geen nieuwe standen geregistreerd in deze periode';
+  const modeList=thermostatHistoryDialog.querySelector('.thermostat-mode-history-list');
+  if(modeList) modeList.innerHTML=(data.modeEvents||[]).filter(e=>e.timestamp>=start && e.timestamp<=end)
+    .slice().reverse().map(event=>{
+      const date=new Date(event.timestamp*1000);
+      return `<li><time datetime="${date.toISOString()}">${esc(date.toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}))}</time>
+        <strong>${event.active?'Houtkachelstand aan':'Houtkachelstand uit'}${event.automatic?' · automatisch':''}</strong></li>`;
+    }).join('') || '<li>Geen omschakelingen in deze periode.</li>';
+}
+async function openThermostatHistory(id) {
+  const t=thermostatData?.items.find(item=>item.id===id); if(!t) return;
+  const requestId=++thermostatHistoryRequest;
+  thermostatHistoryData=null;
+  thermostatHistoryDialog.innerHTML=`<div class="card-options-head"><strong>Schakelgeschiedenis · ${esc(t.name)}</strong>
+    <button type="button" data-thermo-history-close aria-label="Sluiten">×</button></div>
+    <div class="history-range" aria-label="Periode">${[1,4,12,24].map(h=>
+      `<button type="button" data-thermo-hours="${h}" aria-pressed="${h===thermostatHours}">${h} uur</button>`).join('')}</div>
+    <p data-thermo-history-status role="status">Geschiedenis laden…</p>
+    <div class="history-chart thermostat-history-chart"></div><ol class="thermostat-history-list"></ol>
+    <h3>Houtkachelstand</h3><ol class="thermostat-history-list thermostat-mode-history-list"></ol>
+    <small>Gebaseerd op maximaal 200 bevestigde schakelingen. Voor de eerste bekende stand blijft de grafiek leeg.</small>`;
+  if(!thermostatHistoryDialog.open) thermostatHistoryDialog.showModal();
+  try {
+    const [data,modes]=await Promise.all([
+      request('/api/thermostat/history?id='+encodeURIComponent(id)),
+      request('/api/thermostat/modes?id='+encodeURIComponent(id))]);
+    if(requestId!==thermostatHistoryRequest) return;
+    const status=thermostatHistoryDialog.querySelector('[data-thermo-history-status]');
+    if(!data.timeReady) { status.textContent='Gatewaytijd is nog niet beschikbaar; er kunnen nog geen tijdstippen worden getoond.'; return; }
+    thermostatHistoryData={now:Number(data.now)||Math.floor(Date.now()/1000),events:(data.events||[])
+      .filter(e=>Number.isInteger(e.timestamp) && e.timestamp>0 && typeof e.on==='boolean').sort((a,b)=>a.timestamp-b.timestamp),
+      modeEvents:(modes.events||[]).filter(e=>Number.isInteger(e.timestamp) && e.timestamp>0 && typeof e.active==='boolean').sort((a,b)=>a.timestamp-b.timestamp)};
+    drawThermostatHistory();
+  } catch(error) {
+    if(requestId===thermostatHistoryRequest)
+      thermostatHistoryDialog.querySelector('[data-thermo-history-status]').textContent='Geschiedenis laden mislukt: '+error.message;
+  }
+}
+thermostatHistoryDialog.addEventListener('click',event=>{
+  if(event.target===thermostatHistoryDialog) closeThermostatHistory();
+  const button=event.target.closest('[data-thermo-hours]');
+  if(!button) return;
+  thermostatHours=Number(button.dataset.thermoHours);
+  writePreference('hermeshThermostatHours',thermostatHours);
+  for(const item of thermostatHistoryDialog.querySelectorAll('[data-thermo-hours]'))
+    item.setAttribute('aria-pressed',String(item===button));
+  drawThermostatHistory();
+});
+function applyThermostats(data) {
+  if(!data || !Array.isArray(data.items)) return;
+  thermostatData=data; renderDashboard(lastNodes); renderThermostatList();
+}
+async function loadThermostats() {
+  try { applyThermostats(await request('/api/thermostats')); } catch(_) {}
+}
+function renderThermostatList() {
+  const list=$('thermostat-list'); if(!list) return;
+  $('new-thermostat').disabled=!thermostatData?.storageOk || (thermostatData?.items.length||0)>=4;
+  if(!thermostatData) { setHTML(list,'<p>Thermostaatgegevens niet beschikbaar.</p>'); return; }
+  setHTML(list,thermostatData.items.map(t=>`<article class="automation-card"><div class="automation-card-head"><strong>${esc(t.name)}</strong>
+    <span class="auto-state">${esc(thermostatState(t))}</span></div><p>${t.mode?'Koelen':'Verwarmen'} · ${formatTemperature(t.target10/10)}${t.woodSensor?` · Houtkachel: ${t.woodActive?'actief':t.woodSelection===1?'automatisch':t.woodSelection===2?'aan':'uit'}`:''}</p>
+    <small>Sensor · ${esc(autoNode(t.sensor)?.name||'Node '+t.sensor)} · Uitgang · ${esc(autoOutputLabel(t.outputNode,t.output))}</small>
+    <div class="automation-actions"><button type="button" data-thermo-toggle="${t.id}">${t.enabled?'Uitschakelen':'Inschakelen'}</button>
+    <button type="button" data-thermo-edit="${t.id}" ${t.enabled?'disabled':''}>Bewerken</button>
+    <button type="button" data-thermo-delete="${t.id}" ${t.enabled?'disabled':''}>Verwijderen</button></div></article>`).join('') ||
+    '<p>Nog geen thermostaten ingesteld.</p>');
+}
+async function thermostatEditor(t) {
+  const load=++thermostatEditorLoad;
+  let nodes, automation, thermostats;
+  try {
+    [nodes,automation,thermostats]=await Promise.all([
+      request('/api/nodes'),request('/api/automation'),request('/api/thermostats')]);
+    if(!Array.isArray(nodes) || !Array.isArray(automation.rules) || !Array.isArray(automation.groups) ||
+       !Array.isArray(thermostats.items)) throw new Error('Ongeldige gatewaygegevens');
+  } catch(e) { notice('Thermostaatgegevens ophalen mislukt · '+e.message,true); return; }
+  if(load!==thermostatEditorLoad || location.hash!=='#automation') return;
+  if(t) {
+    t=thermostats.items.find(x=>x.id===t.id);
+    if(!t || t.enabled) { notice('Schakel de thermostaat eerst uit.',true); return; }
+  }
+  const el=$('thermostat-editor'), sensors=nodes.filter(n=>n.paired&&!n.revoked&&n.i2cEnabled&&
+    ((n.i2cAddresses||[]).includes(0x38)||n.temperatureC!=null));
+  const selected=t?t.outputNode+':'+t.output:'';
+  const reserved=new Set(thermostats.items.filter(x=>x.id!==t?.id).map(x=>x.outputNode+':'+x.output));
+  for(const rule of automation.rules.filter(r=>r.enabled)) {
+    if(!rule.groupTarget) reserved.add(rule.target+':'+rule.output);
+    else for(const m of automation.groups.find(g=>g.id===rule.target)?.members||[])
+      if(m.slot>=4) reserved.add(m.node+':'+(m.slot-4));
+  }
+  const outputs=[];
+  for(const n of nodes.filter(n=>n.paired&&!n.revoked)) for(const slot of outputSlots) {
+    const i=slot-4, id=n.nodeId+':'+i;
+    if(!bit(n.ioEnabledMask,slot) || bit(n.momentaryMask||0,i) || (reserved.has(id) && id!==selected)) continue;
+    const off=n.online && bit(n.outputKnownMask,i) && !bit(n.outputStateMask,i) && !bit(n.outputPendingMask,i);
+    const unavailable=!!t && id!==selected && !off;
+    const label=(n.name||'Node '+n.nodeId)+' · Output '+(outputSlots.indexOf(slot)+1)+' · '+(n.names?.[slot]||pins[slot]);
+    outputs.push({id,label:label+(unavailable?' · moet online en uit zijn':''),unavailable});
+  }
+  if(t && !outputs.some(o=>o.id===selected))
+    outputs.push({id:selected,label:'Huidige uitgang · '+selected,unavailable:false});
+  const outputOptions=outputs.map(o=>o.unavailable?'<option disabled value="'+esc(o.id)+'">'+esc(o.label)+'</option>':
+    option(o.id,o.label,selected)).join('');
+  thermostatEditing=true; el.hidden=false;
+  el.innerHTML=`<form id="thermostat-form" data-id="${t?.id||0}" data-wood-selection="${t?.woodSelection??1}"><h3>${t?'Thermostaat bewerken':'Thermostaat toevoegen'}</h3>
+    <label>Naam <input name="name" required maxlength="24" value="${esc(t?.name||'')}"></label>
+    <label>Temperatuursensor <select name="sensor" required>${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.sensor)).join('')}</select></label>
+    <label>Uitgang <select name="output" required>${outputOptions}</select></label>
+    ${t?'<small>Bij verplaatsen moeten de oude en nieuwe uitgang online en bevestigd uit zijn.</small>':''}
+    <label>Modus <select name="mode">${option(0,'Verwarmen',t?.mode??0)}${option(1,'Koelen',t?.mode??0)}</select></label>
+    <label>Insteltemperatuur (°C) <input name="target" type="number" min="5" max="35" step="0.1" required value="${(t?.target10??210)/10}"></label>
+    <label>Schakelmarge (± °C) <input name="band" type="number" min="0.1" max="5" step="0.1" required value="${(t?.band10??3)/10}"></label>
+    <label>Minimale uit-tijd (seconden) <input name="minOff" type="number" min="0" max="900" step="1" required value="${t?.minOff??180}"></label>
+    <label>Minimale aan-tijd (seconden) <input name="minOn" type="number" min="0" max="900" step="1" required value="${t?.minOn??0}"></label>
+    <fieldset class="wood-settings"><legend>Houtkachelstand</legend>
+      <label class="wood-enable"><input name="woodEnabled" type="checkbox" ${t?.woodSensor?'checked':''}> Gebruik een tweede sensor wanneer de houtkachel aan is</label>
+      <div data-wood-settings ${t?.woodSensor?'':'hidden'}>
+        <label>Tweede temperatuursensor <select name="woodSensor">${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.woodSensor)).join('')}</select></label>
+        <label>Vaste CV-temperatuur (°C) <input name="woodTarget" type="number" min="5" max="35" step="0.1" value="${(t?.woodTarget10??170)/10}"></label>
+        <div class="wood-thresholds"><label>Automatisch aan vanaf (°C) <input name="woodOn" type="number" min="5" max="35" step="0.1" value="${(t?.woodOn10??250)/10}"></label>
+        <label>Terug onder (°C) <input name="woodOff" type="number" min="5" max="35" step="0.1" value="${(t?.woodOff10??230)/10}"></label></div>
+        <small>Na twee opeenvolgende verse metingen. De temperatuur voor de gewone stand blijft bewaard.</small>
+      </div>
+    </fieldset>
+    <small>0 schakelt de minimale aan-tijd uit. Bij uitschakelen van de thermostaat of ontbrekende metingen gaat de uitgang direct uit. Bij radio-uitval kan de gateway de uitgang niet uitschakelen.</small>
+    <div class="automation-actions"><button type="submit" ${!sensors.length||!outputs.length?'disabled':''}>Opslaan</button>
+    <button type="button" data-thermo-cancel>Annuleren</button></div><small class="thermostat-error" role="alert"></small></form>`;
+  if(t) { el.querySelector('[name=sensor]').value=String(t.sensor); el.querySelector('[name=output]').value=selected; }
+  el.querySelector('[name=woodEnabled]').disabled=Number(el.querySelector('[name=mode]').value)!==0;
+  el.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function closeThermostatEditor() {
+  thermostatEditing=false; $('thermostat-editor').hidden=true; $('thermostat-editor').innerHTML='';
+}
+document.addEventListener('change',e=>{
+  const form=e.target.closest('#thermostat-form');
+  if(!form || !['woodEnabled','mode'].includes(e.target.name)) return;
+  const enabled=form.elements.woodEnabled, heating=Number(form.elements.mode.value)===0;
+  enabled.disabled=!heating;
+  if(!heating) enabled.checked=false;
+  form.querySelector('[data-wood-settings]').hidden=!enabled.checked;
+});
+async function thermostatAction(id,route,values) {
+  if(thermostatBusy.has(id)) return;
+  thermostatBusy.add(id); renderDashboard(lastNodes); renderThermostatList();
+  try {
+    await request(route,{id,...values}); await loadThermostats();
+    $('thermostat-message').textContent='Thermostaat bijgewerkt.';
+  } catch(e) { notice('Thermostaat: '+e.message,true); $('thermostat-message').textContent=e.message; }
+  finally { thermostatBusy.delete(id); renderDashboard(lastNodes); renderThermostatList(); }
+}
+function thermostatTarget(id,c) {
+  const v=Math.round(c*10); if(v<50||v>350||!Number.isFinite(v)) { notice('Kies een temperatuur tussen 5 en 35 °C.',true); return; }
+  return thermostatAction(id,'/api/thermostat/target',{target10:v});
+}
+function cancelThermostatStep(id) {
+  if(!thermostatStepTimers.has(id)) return;
+  clearTimeout(thermostatStepTimers.get(id)); thermostatStepTimers.delete(id);
+}
+function stepThermostat(id,t,direction) {
+  if(thermostatBusy.has(id)||t.woodActive) return;
+  const current=thermostatPreviews.get(id)??displayTemperature(t.target10/10);
+  const next=dialClamp(direction>0?(Math.floor(current*2+0.001)+1)/2:(Math.ceil(current*2-0.001)-1)/2);
+  thermostatPreviews.set(id,next);
+  const dial=document.querySelector(`.thermostat-dial[data-id="${id}"]`);
+  if(dial) updateThermostatDial(dial,t,lastNodes,next);
+  cancelThermostatStep(id);
+  thermostatStepTimers.set(id,setTimeout(()=>{
+    thermostatStepTimers.delete(id); commitDial(id,next);
+  },thermostatStepDelay));
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.id==='new-thermostat') return thermostatEditor(null);
+  if(b.hasAttribute('data-thermo-history-close')) return closeThermostatHistory();
+  if(b.dataset.thermoHistory) return openThermostatHistory(Number(b.dataset.thermoHistory));
+  if(b.hasAttribute('data-thermo-cancel')) return closeThermostatEditor();
+  const id=Number(b.dataset.id||b.dataset.thermoToggle||b.dataset.thermoEdit||b.dataset.thermoDelete);
+  const t=thermostatData?.items.find(x=>x.id===id); if(!t) return;
+  if(b.dataset.thermoWood!==undefined) {
+    cancelThermostatStep(id); thermostatPreviews.delete(id);
+    return thermostatAction(id,'/api/thermostat/wood',{selection:Number(b.dataset.thermoWood)});
+  }
+  if(b.dataset.thermoStep) {
+    return stepThermostat(id,t,Number(b.dataset.thermoStep));
+  }
+  if(b.dataset.thermoToggle) {
+    if(thermostatStepTimers.has(id)) {
+      const value=thermostatPreviews.get(id); cancelThermostatStep(id); await commitDial(id,value);
+    }
+    return thermostatAction(id,'/api/thermostat/enable',{enabled:t.enabled?0:1});
+  }
+  if(b.dataset.thermoEdit) return thermostatEditor(t);
+  if(b.dataset.thermoDelete && confirm('Thermostaat verwijderen en de uitgang vrijgeven?')) {
+    await thermostatAction(id,'/api/thermostat/delete',{});
+    if(!thermostatData?.items.some(x=>x.id===id)) {
+      dashboardLayout=dashboardLayout.filter(c=>c.id!=='thermostat-'+id);
+      if(dashboardReady) storeDashboard();
+    }
+  }
+});
+function pointerDialPosition(dial,e) {
+  const r=dial.getBoundingClientRect(), x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2;
+  return {angle:Math.atan2(x,-y)*180/Math.PI, radius:Math.hypot(x,y)/(r.width/2)};
+}
+async function commitDial(id,value) {
+  const t=thermostatData?.items.find(x=>x.id===id);
+  if(!t || thermostatBusy.has(id)||t.woodActive) return;
+  value=dialClamp(value);
+  thermostatPreviews.set(id,value);
+  try {
+    if(Math.round(celsiusTemperature(value)*10)!==t.target10) await thermostatTarget(id,celsiusTemperature(value));
+  } finally {
+    thermostatPreviews.delete(id); renderDashboard(lastNodes);
+  }
+}
+document.addEventListener('pointerdown',e=>{
+  const dial=e.target.closest('.thermostat-dial');
+  if(!dial || e.button!==0) return;
+  const id=Number(dial.dataset.id), t=thermostatData?.items.find(x=>x.id===id);
+  if(!t || thermostatBusy.has(id) || thermostatDrags.has(id)||t.woodActive) return;
+  const p=pointerDialPosition(dial,e);
+  if(p.radius<0.2) { dial.focus(); return; }
+  const initial=thermostatPreviews.get(id)??displayTemperature(t.target10/10);
+  const hadPendingStep=thermostatStepTimers.has(id);
+  cancelThermostatStep(id);
+  e.preventDefault(); dial.focus();
+  thermostatDrags.set(id,{pointer:e.pointerId,dial,start:p.angle,last:p.angle,delta:0,moved:false,hadPendingStep,
+    radius:p.radius,value:initial});
+  dial.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove',e=>{
+  const dial=e.target.closest('.thermostat-dial'); if(!dial) return;
+  const id=Number(dial.dataset.id), drag=thermostatDrags.get(id);
+  if(!drag || drag.pointer!==e.pointerId) return;
+  const t=thermostatData?.items.find(x=>x.id===id); if(!t) return;
+  const p=pointerDialPosition(dial,e);
+  if(p.radius<0.15) return;
+  let delta=p.angle-drag.last;
+  if(delta>180) delta-=360;
+  if(delta< -180) delta+=360;
+  drag.last=p.angle; drag.delta+=delta;
+  if(Math.abs(drag.delta)>3) drag.moved=true;
+  if(!drag.moved) return;
+  const value=dialClamp(drag.value+drag.delta/270*(dialMax()-dialMin()));
+  thermostatPreviews.set(id,value); updateThermostatDial(dial,t,lastNodes,value);
+});
+function finishDial(e,cancel=false) {
+  const entry=[...thermostatDrags].find(([,d])=>d.pointer===e.pointerId);
+  if(!entry) return;
+  const [id,drag]=entry, t=thermostatData?.items.find(x=>x.id===id);
+  thermostatDrags.delete(id);
+  let value=thermostatPreviews.get(id);
+  if(!cancel && !drag.moved && drag.radius>=0.75 && Math.abs(drag.start)<=135)
+    value=dialClamp(dialMin()+(drag.start+135)/270*(dialMax()-dialMin()));
+  if(value===undefined && drag.hadPendingStep) value=drag.value;
+  thermostatPreviews.delete(id);
+  if((!cancel || drag.hadPendingStep) && value!==undefined) { commitDial(id,value); return; }
+  thermostatPreviews.delete(id);
+  if(t) updateThermostatDial(drag.dial,t,lastNodes,displayTemperature(t.target10/10));
+}
+document.addEventListener('pointerup',e=>finishDial(e));
+document.addEventListener('pointercancel',e=>finishDial(e,true));
+document.addEventListener('lostpointercapture',e=>finishDial(e,true));
+document.addEventListener('keydown',e=>{
+  const dial=e.target.closest('.thermostat-dial'); if(!dial) return;
+  const id=Number(dial.dataset.id), t=thermostatData?.items.find(x=>x.id===id);
+  if(!t || thermostatBusy.has(id)||t.woodActive) return;
+  const current=thermostatPreviews.get(id)??displayTemperature(t.target10/10);
+  const higher=(Math.floor(current*2+0.001)+1)/2, lower=(Math.ceil(current*2-0.001)-1)/2;
+  const values={ArrowUp:higher,ArrowRight:higher,ArrowDown:lower,ArrowLeft:lower,
+    Home:dialMin(),End:dialMax(),PageUp:current+2,PageDown:current-2};
+  if(!(e.key in values)) return;
+  e.preventDefault(); cancelThermostatStep(id); commitDial(id,values[e.key]);
+});
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='thermostat-form') return;
+  e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);
+  const output=String(data.get('output')||'');
+  const [outputNode,index]=output.split(':');
+  const submit=f.querySelector('[type=submit]'); submit.disabled=true;
+  try {
+    const woodEnabled=!!data.get('woodEnabled');
+    if(woodEnabled && data.get('woodSensor')===data.get('sensor')) throw new Error('Kies voor de houtkachelstand een andere node met temperatuursensor.');
+    if(woodEnabled && Number(data.get('woodOff'))>=Number(data.get('woodOn'))) throw new Error('De terugschakeltemperatuur moet lager zijn dan de inschakeltemperatuur.');
+    await request('/api/thermostat',{id,name:data.get('name'),sensor:data.get('sensor'),outputNode,output:index,
+      mode:data.get('mode'),target10:Math.round(Number(data.get('target'))*10),band10:Math.round(Number(data.get('band'))*10),minOff:data.get('minOff'),minOn:data.get('minOn'),
+      woodSensor:woodEnabled?data.get('woodSensor'):0,woodTarget10:Math.round(Number(data.get('woodTarget'))*10),
+      woodOn10:Math.round(Number(data.get('woodOn'))*10),woodOff10:Math.round(Number(data.get('woodOff'))*10),
+      woodSelection:woodEnabled?Number(f.dataset.woodSelection):0});
+    closeThermostatEditor(); await loadThermostats(); $('thermostat-message').textContent='Opgeslagen. Schakel de thermostaat in wanneer je klaar bent.';
+  } catch(err) { f.querySelector('.thermostat-error').textContent=err.message; }
+  finally { submit.disabled=false; }
+});

@@ -1,0 +1,16 @@
+# No device identity, credentials or local migration images in the public update channel.
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+google-services.json
+.env*
+*private*.pem
+HM_LegacyTlsIdentity.h
+*migration*.bin
+private-security/
+checkpoints/
+*.tar.gz
+*.zip

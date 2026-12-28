@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#172633">
+  <title>Hermesh Gateway</title>
+  <link rel="stylesheet" href="/style.css?v=0.1.18">
+</head>
+<body>
+  <header>
+    <div><h1><a id="gateway-home" href="#home">Hermesh</a></h1><small id="gateway-version">Gateway</small></div>
+    <div class="header-right">
+      <div class="connection-area">
+        <div id="connection" class="connection"><span class="status-dot"></span><span id="connection-label">Verbinden…</span></div>
+        <div id="gateway-feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+      </div>
+      <div class="clock"><strong id="clock"></strong><small id="date"></small></div>
+      <a class="settings-link" href="#settings" aria-label="Instellingen" title="Instellingen">⚙</a>
+    </div>
+  </header>
+  <main>
+    <div id="notice" role="status" hidden></div>
+    <a id="update-banner" href="#system" hidden>Nieuwe gatewayupdate beschikbaar →</a>
+    <div id="data-status" role="status" hidden>Nodegegevens zijn tijdelijk niet actueel. Bediening is gepauzeerd.</div>
+    <div id="home-view">
+      <div class="dashboard-toolbar">
+        <h2>Dashboard</h2>
+        <nav class="dashboard-nav" aria-label="Dashboard navigatie">
+          <a href="#groups" title="Groepen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Groepen</a>
+          <a href="#nodes" title="Gekoppelde nodes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4M5 16v-2l7-2 7 2v2"/></svg>Nodes</a>
+          <a href="#automation" title="Automatiseringen en thermostaten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-7z"/></svg>Automatisering</a>
+        </nav>
+      </div>
+      <small id="dashboard-save-status" role="status"></small>
+      <div id="dashboard" class="dashboard-grid"></div>
+      <p id="dashboard-hint">Markeer IO’s met de ster op de nodepagina om ze hier te tonen.</p>
+    </div>
+    <div id="automation-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+        <section class="panel" data-management-page="automation">
+          <h2>Thermostaten</h2>
+          <p>Koppel een AHT10-temperatuursensor aan een vergrendelende uitgang. De insteltemperatuur staat op het dashboard.</p>
+          <button type="button" id="new-thermostat">Thermostaat toevoegen</button>
+          <div id="thermostat-list" class="automation-list"></div>
+          <div id="thermostat-editor" hidden></div>
+          <small id="thermostat-message" role="status"></small>
+        </section>
+      <section class="panel" data-management-page="groups">
+        <h2>Groepen</h2>
+        <p>Bundel IO’s van verschillende nodes, bijvoorbeeld voor de woonkamer.</p>
+        <button type="button" data-auto-action="new-group">Groep maken</button>
+        <div id="automation-groups" class="automation-list"></div>
+      </section>
+      <section class="panel" data-management-page="automation">
+        <h2>Automatiseringen</h2>
+        <p>Laat een output of groep reageren op een meting of tijdstip.</p>
+        <button type="button" data-auto-action="new-rule">Automatisering maken</button>
+        <div id="automation-rules" class="automation-list"></div>
+      </section>
+      <section id="automation-editor" class="panel" hidden></section>
+      <p id="automation-message" role="status"></p>
+    </div>
+    <div id="nodes-view" hidden>
+      <nav><a href="#">← Hoofdpagina</a></nav>
+      <section class="panel pair-search-panel">
+        <div class="pair-search-head">
+          <div><h2>Node koppelen</h2><p id="pair-search-status" role="status">De gateway zoekt 60 seconden naar nieuwe nodes.</p></div>
+          <button type="button" id="pair-search" aria-describedby="pair-search-status" disabled>Zoek naar nodes</button>
+        </div>
+      </section>
+      <section class="panel"><h2>Pairingverzoeken</h2><div id="pending">Laden…</div></section>
+      <section class="panel"><h2>Gekoppelde nodes</h2><div id="node-list">Laden…</div></section>
+    </div>
+    <div id="climate-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+      <section class="panel">
+        <h2 id="history-title">Klimaatgeschiedenis</h2>
+        <p>Toon de metingen van de afgelopen periode.</p>
+        <div id="history-range" class="history-range" role="group" aria-label="Periode">
+          <button type="button" data-hours="1" aria-pressed="true">1 uur</button>
+          <button type="button" data-hours="4" aria-pressed="false">4 uur</button>
+          <button type="button" data-hours="12" aria-pressed="false">12 uur</button>
+          <button type="button" data-hours="24" aria-pressed="false">24 uur</button>
+        </div>
+        <small id="history-status" role="status">Laden…</small>
+      </section>
+      <section class="panel"><h2>Temperatuur</h2><div id="temperature-chart" class="history-chart"></div></section>
+      <section class="panel"><h2>Luchtvochtigheid</h2><div id="humidity-chart" class="history-chart"></div></section>
+    </div>
+    <div id="settings-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings" aria-current="page">Algemeen en uiterlijk</a><a href="#system">Systeem en logs</a></nav>
+      <section class="panel">
+        <h2>Instellingen</h2>
+        <form id="settings-form">
+          <fieldset id="gateway-settings" data-autosave="gateway"><legend>Gateway</legend>
+            <label>Gatewaynaam <input id="setting-name" maxlength="32" required></label>
+            <small class="save-status" role="status"></small>
+          </fieldset>
+          <fieldset id="device-appearance"><legend>Uiterlijk op dit toestel</legend>
+            <p>Indeling, favorieten en uiterlijk worden apart bewaard voor deze app of browser.</p>
+            <div class="appearance-fields">
+              <label>Thema <select id="setting-theme"><option value="dark">Donker</option><option value="light">Licht</option><option value="system">Systeem</option></select></label>
+              <label>Accentkleur <select id="setting-accent">
+                <option value="blue">Blauw</option><option value="teal">Turkoois</option>
+                <option value="cyan">Cyaan</option><option value="indigo">Indigo</option>
+                <option value="violet">Paars</option><option value="magenta">Magenta</option>
+                <option value="rose">Roze</option><option value="red">Rood</option>
+                <option value="orange">Oranje</option><option value="amber">Amber</option>
+                <option value="green">Groen</option><option value="slate">Leigrijs</option>
+              </select></label>
+              <label>Afstand <select id="setting-density"><option value="comfortable">Ruim</option><option value="compact">Compact</option></select></label>
+              <label>Hoekvorm <select id="setting-corners"><option value="soft">Zacht</option><option value="round">Rond</option><option value="square">Hoekig</option></select></label>
+              <label>Kaartstijl <select id="setting-cards"><option value="filled">Gevuld</option><option value="outline">Omlijnd</option></select></label>
+              <label>Achtergrond <select id="setting-background"><option value="solid">Effen</option><option value="gradient">Verloop</option><option value="glow">Gloed</option><option value="grid">Raster</option></select></label>
+            </div>
+            <label class="transparency-setting" for="setting-transparency">
+              <span>Kaarttransparantie <output id="transparency-value" for="setting-transparency">0%</output></span>
+              <input id="setting-transparency" type="range" min="0" max="60" step="5" value="0">
+            </label>
+            <div class="appearance-preview"><small>Voorbeeld</small><strong>Klimaat</strong><span>19,7 °C · 66,7%</span></div>
+            <button type="button" id="reset-appearance">Uiterlijk herstellen</button>
+            <label>Temperatuur <select id="setting-unit"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option></select></label>
+            <small id="appearance-save-status" class="save-status" role="status"></small>
+          </fieldset>
+          <fieldset id="access-panel" hidden><legend>Toegang per browser</legend>
+            <p>Maak een eenmalige uitnodiging voor een toestel. De uitnodiging vervalt na 15 minuten en kan maar één keer worden gebruikt.</p>
+            <label>Naam toestel <input id="access-name" maxlength="24" placeholder="Bijvoorbeeld Telefoon Nick"></label>
+            <button type="button" id="access-create">Uitnodiging maken</button>
+            <div id="access-invite" hidden>
+              <p id="access-token" role="status"></p>
+              <div id="access-qr" aria-label="QR-code voor Hermesh-uitnodiging"></div>
+              <label>Deellink <input id="access-invite-link" readonly></label>
+              <button type="button" id="access-copy-link">Link kopiëren</button>
+            </div>
+            <div id="access-list"></div>
+          </fieldset>
+          <button type="button" id="logout">Afmelden</button>
+        </form>
+      </section>
+    </div>
+    <div id="system-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen en uiterlijk</a><a href="#system" aria-current="page">Systeem en logs</a></nav>
+      <section class="panel">
+        <h2>Systeemstatus</h2>
+        <div class="grid">
+          <div><small>Radio</small><strong id="radio">—</strong></div>
+          <div><small>Nodes online</small><strong id="system-online">—</strong></div>
+        </div>
+        <div id="system-nodes"></div>
+      </section>
+      <section class="panel">
+        <h2>Versies en opslag</h2>
+        <div id="system-info" class="system-info-grid"><p>Gegevens laden…</p></div>
+        <p class="system-version-note">Nodefirmwareversies worden niet door de huidige nodecommunicatie meegestuurd.</p>
+      </section>
+      <section id="ota-panel" class="panel" hidden>
+        <h2>Gatewayfirmware bijwerken</h2>
+        <p>Kies een ESP32-S3 firmwarebestand (.bin). De gateway controleert het bestand, schrijft naar de inactieve OTA-partitie en start daarna opnieuw op.</p>
+        <label class="ota-file-label" for="ota-file">Firmwarebestand</label>
+        <input id="ota-file" type="file" accept=".bin,application/octet-stream">
+        <button id="ota-upload" type="button">Firmware uploaden</button>
+        <progress id="ota-progress" max="100" value="0" hidden></progress>
+        <small id="ota-status" class="ota-status" role="status" aria-live="polite"></small>
+      </section>
+      <section id="remote-update-panel" class="panel" hidden>
+        <h2>Gatewayupdates</h2>
+        <p id="remote-update-state" role="status">Updategegevens laden…</p>
+        <progress id="remote-update-progress" max="100" value="0" hidden></progress>
+        <div class="update-actions">
+          <button type="button" id="remote-update-check">Nu controleren</button>
+          <button type="button" id="remote-update-install" hidden>Update installeren</button>
+        </div>
+        <label class="update-auto"><input type="checkbox" id="remote-update-auto"> Automatisch installeren rond 03:00</label>
+        <small>Updates worden via HTTPS en een ondertekend manifest gecontroleerd. Automatische installatie wacht tot alle gekoppelde nodes online zijn en hun uitgangen uit staan.</small>
+      </section>
+      <section class="panel">
+        <h2>24-uursrapport</h2>
+        <p>Elke ochtend om 05:00 maakt de gateway een overzicht over de afgelopen 24 uur.</p>
+        <p id="daily-notification-option" hidden><a href="hermesh://daily-notifications">Android-meldingen instellen</a></p>
+        <label id="daily-report-picker" hidden>Rapport <select id="daily-report-date"></select></label>
+        <div id="daily-report" role="status">Nog geen rapport beschikbaar.</div>
+      </section>
+      <section class="panel">
+        <h2>Houtkachelmeldingen</h2>
+        <p>De Hermesh-app controleert ongeveer elke 15 minuten of een thermostaat automatisch naar of uit de houtkachelstand is geschakeld. Android kan dit uitstellen; de telefoon moet de gateway via wifi of Tailscale kunnen bereiken.</p>
+        <p id="wood-device-option" hidden><a href="hermesh://wood-notifications">Meldingen op dit toestel instellen</a></p>
+      </section>
+      <section class="panel"><h2>Gatewaylogs</h2><pre id="logs">Laden…</pre></section>
+      <section id="install-reset-panel" class="panel reset-panel" hidden>
+        <h2>Installatie wissen</h2>
+        <p>Hiermee wis je wifi, gebruikers, koppelingen, instellingen en geschiedenis van de gateway. Zet aangesloten apparatuur vooraf veilig uit. Bereikbare nodes krijgen een ontkoppelverzoek. Een onbereikbare node moet je apart resetten voordat je hem opnieuw koppelt.</p>
+        <button id="install-reset-open" class="danger-button" type="button">Hele installatie wissen</button>
+      </section>
+    </div>
+  </main>
+  <script src="/qrcode.js?v=2.0.4"></script>
+  <script src="/app.js?v=0.1.18"></script>
+</body>
+</html>

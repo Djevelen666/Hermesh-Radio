@@ -86,11 +86,58 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   _installationId=HMInstall::identity(filesystem);
   _daily.begin(filesystem);
   if(!_connexoon.begin(filesystem)) { Serial.println(F("Connexoon-taak kon niet starten")); return false; }
+  _cameraReady=_camera.begin(filesystem);
+  if(!_cameraReady) Serial.println(F("Camerataak kon niet starten; gateway blijft beschikbaar"));
   if(filesystem.exists("/hm_push.cfg")) filesystem.remove("/hm_push.cfg");
   if(filesystem.exists("/hm_push.bak")) filesystem.remove("/hm_push.bak");
   if(filesystem.exists("/hm_push.tmp")) filesystem.remove("/hm_push.tmp");
   _server.on("/api/settings", HTTP_GET, [this](){ sendSettings(); });
   _server.on("/api/settings", HTTP_POST, [this](){ saveSettings(); });
+  _server.on("/api/camera/status",HTTP_GET,[this](){
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _server.send(200,"application/json",_camera.statusJson());
+  });
+  _server.on("/api/camera/config",HTTP_GET,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _server.send(200,"application/json",_camera.configJson());
+  });
+  _server.on("/api/camera/config",HTTP_POST,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    String error;
+    if(!_camera.configure(_server.arg("name"),_server.arg("ip"),_server.arg("user"),_server.arg("password"),error)) {
+      _server.send(400,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;
+    }
+    log("Camera-instellingen bijgewerkt");
+    _server.send(200,"application/json",_camera.configJson());
+  });
+  _server.on("/api/camera/remove",HTTP_POST,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    String error;
+    if(!_camera.remove(error)) {_server.send(500,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;}
+    log("Camera verwijderd");_server.send(200,"application/json","{\"ok\":true}");
+  });
+  _server.on("/api/camera/view",HTTP_POST,[this](){
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _camera.view();_server.send(200,"application/json",_camera.statusJson());
+  });
+  _server.on("/api/camera/snapshot",HTTP_GET,[this](){
+    if(!_cameraReady){_server.send(503,"text/plain","Camera niet beschikbaar");return;}
+    const uint8_t* image=nullptr;size_t size=0;
+    if(!_camera.lockSnapshot(image,size)) {_server.send(404,"text/plain","Nog geen camerabeeld");return;}
+    _server.sendHeader("Cache-Control","no-store");
+    _server.setContentLength(size);
+    _server.send(200,"image/jpeg","");
+    size_t sent=0;
+    while(sent<size) {
+      const size_t count=_server.client().write(image+sent,min(size-sent,(size_t)1024));
+      if(!count) break;
+      sent+=count;
+    }
+    _camera.unlockSnapshot();
+  });
   _server.on("/api/connexoon/config", HTTP_GET, [this](){
     if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
     _server.send(200,"application/json",_connexoon.statusJson());

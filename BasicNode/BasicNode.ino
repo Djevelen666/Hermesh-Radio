@@ -44,19 +44,19 @@ void setup() {
   }
   Serial.begin(115200);
   while (!Serial) {}
-  Serial.println(F("Hermesh Node v0.1.2 boot"));
+  Serial.println(F("Hermesh Node v0.1.3 boot"));
 #if defined(ARDUINO_ARCH_AVR)
   Serial.print(F("Reset flags="));Serial.println(resetFlags,HEX);
 #endif
   Serial.println(F("Radio: wacht 1 s"));
   delay(1000);
   while (!HMRadio::begin(LORA_SS, LORA_RESET, LORA_DIO0)) {
-    Serial.println(F("RFM95 fout; herhaal over 2 s"));
+    Serial.println(F("RFM95 fout; retry 2 s"));
     delay(2000);
   }
   Serial.println(F("RFM95 ready"));
   if (!node.begin()) {
-    Serial.println(F("EEPROM fout; stuur status voor details"));
+    Serial.println(F("EEPROM fout; stuur status"));
     while (true) {handleSerialCommand();delay(10);}
   }
   Serial.print(F("Node ID: ")); Serial.println(node.nodeId(), HEX);

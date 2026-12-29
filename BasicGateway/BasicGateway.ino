@@ -243,7 +243,13 @@ void loop() {
         Serial.print(F(" ageMs="));
         if(n.lastSeen) Serial.print((uint32_t)(millis()-n.lastSeen));
         else Serial.print(F("never"));
-        Serial.print(F(" rssi=")); Serial.println(n.lastRssi);
+        Serial.print(F(" rssi=")); Serial.print(n.lastRssi);
+        Serial.print(F(" aht=")); Serial.print(n.ahtValid ? F("ok") : F("geen"));
+        Serial.print(F(" interval=")); Serial.print(n.ahtInterval);
+        Serial.print(F(" sample=")); Serial.print(n.ahtSample);
+        Serial.print(F(" sensorAgeMs="));
+        if(n.sensorSeen) Serial.println((uint32_t)(millis()-n.sensorSeen));
+        else Serial.println(F("never"));
       }
     }
   }

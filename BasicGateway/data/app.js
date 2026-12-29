@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.24';
+const WEB_UI_VERSION = '0.1.25';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -11,6 +11,7 @@ let gatewayFeedbackTimer;
 const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0};
 const appearanceKey='hermeshDeviceAppearanceV1';
 const dashboardKey='hermeshDeviceDashboardV1';
+const navOrderKey='hermeshDeviceNavOrderV1';
 const installationKey='hermeshInstallationId';
 const dailySeenKey='hermeshDailyReportSeen';
 let dailySelected=0, dailyRequest=0;
@@ -79,6 +80,7 @@ function watchCommands(nodes) {
 let inlineSelectId=0;
 let isAdmin=false, latestSystemInfo=null, latestUpdateStatus=null;
 let shuttersConfigLoaded=false, shuttersLoading=false, shuttersData=null;
+let cameraStarted=false,cameraLoading=false;
 const shutterFavoriteKey='hermeshShutterFavoritesV1';
 const shutterOrderKey='hermeshShutterOrderV1';
 const shutterWidthsKey='hermeshShutterWidthsV1';
@@ -219,7 +221,7 @@ function writePreference(key,value) {
 }
 function clearInstallationPreferences() {
   try {
-    for(const key of [appearanceKey,dashboardKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,
+    for(const key of [appearanceKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,
       'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
   } catch(_) {}
 }
@@ -321,7 +323,7 @@ async function request(path, values, timeoutMs=18000) {
     }
     if (!response.ok) {
       let detail='';
-    if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/') || path.startsWith('/api/connexoon/')) {
+    if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/') || path.startsWith('/api/connexoon/') || path.startsWith('/api/camera/')) {
         try { detail=(await response.json()).error || ''; } catch(_) {}
       }
       throw new Error(detail || 'HTTP ' + response.status);
@@ -334,6 +336,7 @@ async function loadBrowserAccess() {
     const data=await request('/api/access');
     isAdmin=true;
     $('shutters-config-panel').hidden=false;
+    $('camera-settings-open').hidden=false;
     if(location.hash==='#shutters') loadShuttersConfig();
     $('access-panel').hidden=false;
     $('ota-panel').hidden=false;
@@ -355,7 +358,7 @@ async function loadBrowserAccess() {
       $('access-list').append(row);
     }
   } catch(_) {
-    isAdmin=false; $('shutters-config-panel').hidden=true; $('access-panel').hidden=true; $('ota-panel').hidden=true;
+    isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true; $('access-panel').hidden=true; $('ota-panel').hidden=true;
     $('remote-update-panel').hidden=true;
     $('updates-access-note').hidden=false;
     $('install-reset-panel').hidden=true;
@@ -364,6 +367,7 @@ async function loadBrowserAccess() {
 $('access-create').addEventListener('click',async()=>{
   const name=$('access-name').value.trim(); if(!name)return;
   try {
+    await loadQrLibrary();
     const result=await request('/api/access/invite',{name});
     const link=location.origin+'/join#invite='+encodeURIComponent(result.code);
     const qr=qrcode(0,'M'); qr.addData('hermesh://invite?code='+encodeURIComponent(result.code),'Byte'); qr.make();
@@ -374,6 +378,18 @@ $('access-create').addEventListener('click',async()=>{
     $('access-name').value=''; await loadBrowserAccess();
   } catch(_) {notice('Uitnodiging aanmaken mislukt.',true);}
 });
+let qrLibraryLoad;
+function loadQrLibrary() {
+  if(typeof qrcode==='function') return Promise.resolve();
+  if(!qrLibraryLoad) qrLibraryLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/qrcode.js?v=2.0.4';
+    script.onload=()=>typeof qrcode==='function'?resolve():reject(new Error('QR-codebibliotheek ontbreekt'));
+    script.onerror=()=>reject(new Error('QR-codebibliotheek kon niet worden geladen'));
+    document.head.append(script);
+  }).catch(error=>{qrLibraryLoad=null;throw error;});
+  return qrLibraryLoad;
+}
 $('access-copy-link').addEventListener('click',async()=>{
   const field=$('access-invite-link');
   try {await navigator.clipboard.writeText(field.value);notice('Uitnodigingslink gekopieerd.');}
@@ -538,9 +554,67 @@ function updatePulseWindow(node,index,start) {
   }
   renderDashboard(lastNodes); renderNodes(lastNodes);
 }
+async function loadCamera() {
+  if(location.hash!=='#camera' || cameraLoading || document.hidden) return;
+  cameraLoading=true;
+  try {
+    const state=await request('/api/camera/view',{},6000);
+    $('camera-name').textContent=state.name||'Camera';
+    $('camera-connection').textContent=!state.configured?'Nog geen camera gekoppeld':
+      state.error?state.error:state.loading?'Camerabeeld ophalen…':state.ready?'Camera bereikbaar':'Wachten op camerabeeld…';
+    if(state.ready) $('camera-image').src='/api/camera/snapshot?ts='+Date.now();
+    else if(!state.configured) {$('camera-image').hidden=true;$('camera-placeholder').hidden=false;}
+  } catch(error) {$('camera-connection').textContent='Camera tijdelijk niet bereikbaar';}
+  finally {cameraLoading=false;}
+}
+const cameraImage=$('camera-image');
+cameraImage.addEventListener('load',()=>{cameraImage.hidden=false;$('camera-placeholder').hidden=true;});
+cameraImage.addEventListener('error',()=>{cameraImage.hidden=true;$('camera-placeholder').hidden=false;});
+async function loadCameraConfig() {
+  const state=await request('/api/camera/config',undefined,7000);
+  $('camera-config-name').value=state.name||'';
+  $('camera-config-ip').value=state.ip||'';
+  $('camera-config-user').value=state.user||'';
+  $('camera-config-password').value='';
+  $('camera-config-remove').hidden=!state.configured;
+}
+$('camera-settings-open').addEventListener('click',async()=>{
+  const dialog=$('camera-settings-dialog');
+  $('camera-config-status').textContent='';
+  try {await loadCameraConfig();dialog.showModal();}
+  catch(error) {notice('Camerainstellingen konden niet worden geladen.',true);}
+});
+$('camera-settings-close').addEventListener('click',()=>$('camera-settings-dialog').close());
+$('camera-settings-dialog').addEventListener('click',event=>{
+  if(event.target===$('camera-settings-dialog')) event.target.close();
+});
+$('camera-config-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const status=$('camera-config-status');status.textContent='Opslaan…';
+  try {
+    await request('/api/camera/config',{
+      name:$('camera-config-name').value.trim(),ip:$('camera-config-ip').value.trim(),
+      user:$('camera-config-user').value.trim(),password:$('camera-config-password').value
+    },9000);
+    $('camera-config-password').value='';
+    status.textContent='Camera opgeslagen';
+    await loadCameraConfig();loadCamera();
+  } catch(error) {status.textContent='Opslaan mislukt · '+error.message;}
+});
+$('camera-config-remove').addEventListener('click',async()=>{
+  if(!confirm('Camera uit Hermesh verwijderen?')) return;
+  const status=$('camera-config-status');status.textContent='Verwijderen…';
+  try {
+    await request('/api/camera/remove',{},9000);
+    await loadCameraConfig();
+    $('camera-image').hidden=true;$('camera-placeholder').hidden=false;
+    status.textContent='Camera verwijderd';loadCamera();
+  } catch(error) {status.textContent='Verwijderen mislukt · '+error.message;}
+});
 function route() {
   const nodes = location.hash === '#nodes';
   const shuttersPage = location.hash === '#shutters';
+  const cameraPage = location.hash === '#camera';
   const settingsPage = location.hash === '#settings';
   const systemPage = location.hash === '#system';
   const managePage = location.hash === '#manage';
@@ -550,10 +624,12 @@ function route() {
   const groupsPage = location.hash === '#groups';
   const management = automationPage?'automation':groupsPage?'groups':'';
   const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
-  $('home-view').hidden = nodes || shuttersPage || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
+  $('home-view').hidden = nodes || shuttersPage || cameraPage || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
   $('nodes-view').hidden = !nodes;
   $('shutters-view').hidden = !shuttersPage;
+  $('camera-view').hidden = !cameraPage;
   if(!shuttersPage && $('shutters-settings-dialog').open) $('shutters-settings-dialog').close();
+  if(!cameraPage && $('camera-settings-dialog').open) $('camera-settings-dialog').close();
   $('settings-view').hidden = !settingsPage;
   $('system-view').hidden = !systemPage;
   $('manage-view').hidden = !managePage;
@@ -574,11 +650,92 @@ function route() {
     if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
   }
   if(shuttersPage) { loadShutters(); if(isAdmin) loadShuttersConfig(); }
+  if(cameraPage && cameraStarted) loadCamera();
   if(systemPage) { refresh(); loadDailyReport(); }
   if(versionsPage || updatesPage) refresh();
 }
 window.addEventListener('hashchange', route);
 route();
+const dashboardNav=document.querySelector('.dashboard-nav');
+let navPress=null,navSuppressUntil=0;
+function navItems() { return Array.from(dashboardNav.querySelectorAll('a[data-nav]')); }
+function restoreNavOrder() {
+  const saved=readPreference(navOrderKey);
+  if(Array.isArray(saved)) {
+    const items=new Map(navItems().map(item=>[item.dataset.nav,item]));
+    const ordered=[...saved.filter(id=>items.has(id)),...items.keys()].filter((id,index,list)=>list.indexOf(id)===index);
+    for(const id of ordered) dashboardNav.append(items.get(id));
+  }
+  dashboardNav.style.setProperty('--nav-count',navItems().length);
+}
+function beginNavPress(item,id,x,y) {
+  if(navPress || navItems().length<2) return;
+  const press={item,id,x,y,active:false,moving:false,order:navItems().map(a=>a.dataset.nav)};
+  navPress=press;
+  press.timer=setTimeout(()=>{
+    if(navPress!==press) return;
+    press.active=true;item.classList.add('press-active');
+    if(navigator.vibrate) navigator.vibrate(15);
+  },500);
+}
+function moveNavPress(id,x,y,event) {
+  const p=navPress;
+  if(!p || p.id!==id) return;
+  const distance=Math.hypot(x-p.x,y-p.y);
+  if(!p.active) {if(distance>10) finishNavPress(id,true);return;}
+  if(event?.cancelable) event.preventDefault();
+  if(distance<=8 && !p.moving) return;
+  p.moving=true;p.item.classList.add('dragging');
+  const target=document.elementFromPoint(x,y)?.closest('.dashboard-nav a[data-nav]');
+  if(!target || target===p.item || target.parentElement!==dashboardNav) return;
+  const rect=target.getBoundingClientRect();
+  const after=y>rect.bottom || (y>=rect.top && x>rect.left+rect.width/2);
+  dashboardNav.insertBefore(p.item,after?target.nextElementSibling:target);
+}
+function finishNavPress(id,cancel=false) {
+  const p=navPress;
+  if(!p || p.id!==id) return;
+  clearTimeout(p.timer);navPress=null;
+  p.item.classList.remove('press-active','dragging');
+  if(!p.active) return;
+  navSuppressUntil=performance.now()+700;
+  if(cancel && p.moving) {
+    const items=new Map(navItems().map(item=>[item.dataset.nav,item]));
+    for(const key of p.order) dashboardNav.append(items.get(key));
+  } else if(p.moving) writePreference(navOrderKey,navItems().map(item=>item.dataset.nav));
+}
+restoreNavOrder();
+dashboardNav.addEventListener('click',event=>{
+  if(event.detail!==0 && performance.now()<navSuppressUntil) {event.preventDefault();event.stopImmediatePropagation();}
+},true);
+dashboardNav.addEventListener('touchstart',event=>{
+  if(event.touches.length!==1) return;
+  const item=event.target.closest('a[data-nav]');
+  if(item) {const t=event.changedTouches[0];beginNavPress(item,t.identifier,t.clientX,t.clientY);}
+},{passive:true});
+document.addEventListener('touchmove',event=>{
+  const t=Array.from(event.changedTouches).find(t=>t.identifier===navPress?.id);
+  if(t) moveNavPress(t.identifier,t.clientX,t.clientY,event);
+},{passive:false});
+for(const type of ['touchend','touchcancel']) document.addEventListener(type,event=>{
+  for(const t of event.changedTouches) if(t.identifier===navPress?.id) finishNavPress(t.identifier,type==='touchcancel');
+});
+dashboardNav.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='touch' || event.button!==0) return;
+  const item=event.target.closest('a[data-nav]');
+  if(item) beginNavPress(item,'mouse-'+event.pointerId,event.clientX,event.clientY);
+});
+document.addEventListener('pointermove',event=>{
+  if(event.pointerType!=='touch') moveNavPress('mouse-'+event.pointerId,event.clientX,event.clientY,event);
+});
+document.addEventListener('pointerup',event=>{
+  if(event.pointerType!=='touch') finishNavPress('mouse-'+event.pointerId);
+});
+document.addEventListener('pointercancel',event=>{
+  if(event.pointerType!=='touch') finishNavPress('mouse-'+event.pointerId,true);
+});
+dashboardNav.addEventListener('contextmenu',event=>{if(navPress?.active) event.preventDefault();});
+window.addEventListener('blur',()=>{if(navPress) finishNavPress(navPress.id,true);});
 function shutterFavorites() {
   const saved=readPreference(shutterFavoriteKey);
   const current=favoriteOrder.filter(isShutterFavorite).map(id=>{
@@ -1158,6 +1315,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.22':['Reolink-camera kan lokaal worden gekoppeld; beelden worden alleen op de camerapagina opgehaald.','Temperatuurgeschiedenis gebruikt de werkelijke meettijd van een ontvangen sample.'],
     '0.1.21':['Zoeken naar nodes kan direct worden geannuleerd.'],
     '0.1.20':['Connexoon leest het volledige apparatenoverzicht minder vaak uit.','Het inlogscherm kan de Hermesh-app openen om een uitnodiging te scannen.'],
     '0.1.19':['Grote Somfy-apparatenoverzichten worden in PSRAM verwerkt, met aparte meldingen voor te grote antwoorden en geheugentekort.'],
@@ -1171,6 +1329,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.25':['Dashboard start met minder gelijktijdige HTTPS-verzoeken.','Vijf navigatieknoppen kunnen per toestel met lang indrukken worden verplaatst.','Een Reolink-camera heeft een eigen pagina met instellingen en beeld.'],
     '0.1.24':['Favorietenkaart gebruikt hetzelfde transparante kaartmenu als de andere kaarten.','De gatewaystatus krijgt bij het openen voorrang en reageert sneller op een trage verbinding.','Koppelverzoeken staan in de zoekkaart en het zoeken kan worden geannuleerd.'],
     '0.1.23':['Rolluikkaarten zijn compacter, kunnen per toestel worden versleept en werken ook als favoriet op het dashboard.','De Connexoon-instellingen staan achter de driepuntsknop.','Nodegegevens worden met minder gelijktijdige verzoeken ververst.','Afmelden vraagt een bevestiging met vijf seconden wachttijd.'],
     '0.1.22':['Versieoverzicht aangevuld met de Connexoon-geheugenverbetering.'],
@@ -1887,7 +2046,7 @@ async function refreshAuxiliary(status) {
     }
   } finally { auxiliaryRefreshing=false; }
 }
-async function refresh() {
+async function refresh(includeAuxiliary=true) {
   if(refreshing || acting) return;
   refreshing=true;
   try {
@@ -1906,7 +2065,7 @@ async function refresh() {
     } catch(_) {
       if(Date.now()-lastNodeResponseAt>30000) setNodesFresh(false);
     }
-    refreshAuxiliary(status);
+    if(includeAuxiliary) refreshAuxiliary(status);
   } catch(error) {
     if(Date.now()-lastNodeResponseAt>30000) setNodesFresh(false);
     if(!lastNodeResponseAt && failures===0) $('connection-label').textContent='Gateway reageert langzaam';
@@ -2162,13 +2321,16 @@ document.addEventListener('visibilitychange',()=>{
 async function startDashboard() {
   syncAppearanceFields(displayPreferences(deviceAppearance || gatewaySettings));
   if(deviceAppearance) applyDisplaySettings();
-  const settingsLoad=Promise.allSettled([loadSettings().then(loadDashboardLayout)]);
-  await refresh();
-  loadBrowserAccess();
-  await settingsLoad;
+  await refresh(false);
+  await loadSettings();
+  await loadDashboardLayout();
+  await loadBrowserAccess();
+  cameraStarted=true;
+  if(location.hash==='#camera') loadCamera();
   checkDailyReport();
 }
 startDashboard(); setInterval(refresh, 10000);
+setInterval(()=>{if(cameraStarted && location.hash==='#camera' && !document.hidden)loadCamera();},5000);
 
 function autoNode(id) { return lastNodes.find(n=>Number(n.nodeId)===Number(id)); }
 function autoIoLabel(id,slot) {

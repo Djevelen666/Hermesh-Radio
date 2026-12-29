@@ -28,7 +28,7 @@ bool HMNode::begin(uint32_t entropySeed) {
   if (!HMNodeStorage::load(_record)) {
     // Overschrijf een bestaand beschadigd record niet automatisch.
     HMNodeStorage::Record stored;EEPROM.get(0,stored);
-    if(stored.magic!=0xffff) {Serial.println(F("EEPROM-identiteit ongeldig; herstel via USB vereist"));return false;}
+    if(stored.magic!=0xffff) {Serial.println(F("EEPROM ID fout; USB herstel nodig"));return false;}
     uint32_t seed=entropySeed ? entropySeed : (uint32_t)micros() ^ ((uint32_t)analogRead(A0)<<16) ^ (uint32_t)analogRead(A1);
     randomSeed(seed); _record.nodeId=((uint32_t)random(0,65536L)<<16)|(uint32_t)random(0,65536L);
     if(!_record.nodeId) _record.nodeId=0x484D0001UL;
@@ -38,8 +38,8 @@ bool HMNode::begin(uint32_t entropySeed) {
   _ahtInterval=HMNodeStorage::loadAhtInterval();
   _hasKey=HMNodeStorage::loadKey(_key);
   if(_hasKey && HMNodeStorage::advanceBoot(_boot)) startHandshake();
-  else if(!_hasKey) Serial.println(F("Geen radiosleutel; houd de pairknop op D8 8 seconden ingedrukt"));
-  else Serial.println(F("Radiosleutel aanwezig maar bootcounter ongeldig; USB-herstel vereist"));
+  else if(!_hasKey) Serial.println(F("Geen RF sleutel; houd D8 8 s ingedrukt"));
+  else Serial.println(F("Bootcounter fout; USB herstel nodig"));
   _lastContact=millis(); _lastRetry=0; _lastCapabilitiesTx=0; _lastTelemetryTx=0;
   _jitter=_record.nodeId?_record.nodeId:1;
   if(paired()) {
@@ -59,12 +59,12 @@ void HMNode::pollPairButton() {
     if(!_pairButtonTiming) { _pairButtonTiming=true; _pairButtonTriggered=false; _pairButtonAt=now; }
     else if(!_pairButtonTriggered && (uint32_t)(now-_pairButtonAt)>=8000UL) {
       _pairButtonTriggered=true; _pairModeActive=true; _pairModeUntil=now+60000UL; _lastPairRequest=now-1500UL;
-      Serial.println(F("Pairmodus actief: maximaal 60 seconden"));
+      Serial.println(F("Pairmodus: 60 s"));
     }
   } else { _pairButtonTiming=false; _pairButtonTriggered=false; }
   if(_pairModeActive && (int32_t)(_pairModeUntil-now)<=0) {
     _pairModeActive=false;
-    Serial.println(F("Pairmodus verlopen; geen koppeling voltooid"));
+    Serial.println(F("Pairmodus verlopen"));
   }
 }
 
@@ -100,12 +100,12 @@ void HMNode::startHandshake() {
 void HMNode::sendHello() {
   Hermesh::Frame f;f.type=Hermesh::MessageType::PAIR_REQUEST;f.nodeId=_record.nodeId;
   f.address=_record.address;memcpy(f.payload,_context,8);HMSecure::signHello(f,_key,8);
-  Serial.println(sendPlain(f)?F("Secure HELLO verzonden"):F("Secure HELLO verzenden mislukt"));
+  Serial.println(sendPlain(f)?F("HELLO verzonden"):F("HELLO fout"));
 }
 void HMNode::sendReady() {
   Hermesh::Frame f;f.type=(Hermesh::MessageType)HMSecure::READY;f.nodeId=_record.nodeId;
   f.address=_record.address;
-  Serial.println(sendSealed(f)?F("Secure READY verzonden"):F("Secure READY verzenden mislukt"));
+  Serial.println(sendSealed(f)?F("READY verzonden"):F("READY fout"));
 }
 void HMNode::receiveSecure(const uint8_t* raw,size_t n,int rssi) {
   if(n<3)return;
@@ -116,36 +116,36 @@ void HMNode::receiveSecure(const uint8_t* raw,size_t n,int rssi) {
     uint8_t storedKey[32]; bool hadKey=HMNodeStorage::loadKey(storedKey);
     bool keyMatches=hadKey && memcmp(storedKey,pairing.payload,32)==0;
     memset(storedKey,0,sizeof(storedKey));
-    if(hadKey && !keyMatches) { Serial.println(F("Pairafwijzing: bestaande nodesleutel verschilt")); return; }
+    if(hadKey && !keyMatches) { Serial.println(F("Pairfout: sleutel verschilt")); return; }
     if(!hadKey && _config.enabledMask) {
       _config.enabledMask=0;
-      if(!HMNodeStorage::saveConfig(_config)) { Serial.println(F("Pairfout: I/O niet veilig opgeslagen")); return; }
+      if(!HMNodeStorage::saveConfig(_config)) { Serial.println(F("Pairfout: IO opslag")); return; }
     }
-    if(!hadKey && !HMNodeStorage::provisionKey(pairing.payload)) { Serial.println(F("Pairfout: sleutel niet opgeslagen")); return; }
+    if(!hadKey && !HMNodeStorage::provisionKey(pairing.payload)) { Serial.println(F("Pairfout: sleutelopslag")); return; }
     memcpy(_key,pairing.payload,32); _hasKey=true;
     _record.address=pairing.address; _record.paired=1;
-    if(!HMNodeStorage::save(_record)) { Serial.println(F("Pairfout: nodeadres niet opgeslagen")); return; }
-    if(!_boot && !HMNodeStorage::advanceBoot(_boot)) { Serial.println(F("Pairfout: bootcounter niet opgeslagen")); return; }
+    if(!HMNodeStorage::save(_record)) { Serial.println(F("Pairfout: adresopslag")); return; }
+    if(!_boot && !HMNodeStorage::advanceBoot(_boot)) { Serial.println(F("Pairfout: bootopslag")); return; }
     _pairModeActive=false; startHandshake();
-    Serial.println(F("Pairantwoord ontvangen; beveiligde sessie starten"));
+    Serial.println(F("Pairantwoord; sessie start"));
     return;
   }
   if(raw[2]==Hermesh::VERSION && _securityState==1) {
     Hermesh::Frame f;
-    if(!Hermesh::decode(raw,n,f)) {Serial.println(F("Secure challenge: frame ongeldig"));return;}
+    if(!Hermesh::decode(raw,n,f)) {Serial.println(F("Challenge: frame fout"));return;}
     if(f.type!=Hermesh::MessageType::PAIR_ACCEPT || f.nodeId!=_record.nodeId || !f.address || f.address==255) {
-      Serial.print(F("Secure challenge: adres of type ongeldig, id="));Serial.println(f.nodeId,HEX);return;
+      Serial.print(F("Challenge: adres/type fout id="));Serial.println(f.nodeId,HEX);return;
     }
-    if(!HMSecure::verifyHello(f,_key,16)) {Serial.println(F("Secure challenge: MAC ongeldig"));return;}
-    if(memcmp(f.payload,_context,8)) {Serial.println(F("Secure challenge: context ongeldig"));return;}
-    Serial.println(F("Secure challenge geverifieerd"));
+    if(!HMSecure::verifyHello(f,_key,16)) {Serial.println(F("Challenge: MAC fout"));return;}
+    if(memcmp(f.payload,_context,8)) {Serial.println(F("Challenge: context fout"));return;}
+    Serial.println(F("Challenge OK"));
     memcpy(_context,f.payload,16);
     if(_record.address!=f.address || !_record.paired) {
       _record.address=f.address;_record.paired=1;
       if(!HMNodeStorage::save(_record)){_securityState=0;return;}
     }
     HMSecure::derive(_session,_key,_record.nodeId,_context,true);
-    Serial.println(F("Secure sessiesleutels afgeleid"));
+    Serial.println(F("Sessiesleutels OK"));
     _securityState=2;_lastContact=millis();_securityActions|=1;return;
   }
   if(_securityState<2)return;
@@ -153,7 +153,7 @@ void HMNode::receiveSecure(const uint8_t* raw,size_t n,int rssi) {
   if(!HMSecure::open(_session,raw,n,f) || f.nodeId!=_record.nodeId || f.address!=_record.address)return;
   _lastContact=millis();
   if((uint8_t)f.type==HMSecure::READY_ACK && _securityState==2) {
-    _securityState=3;Serial.println(F("Beveiligde radiosessie gereed"));
+    _securityState=3;Serial.println(F("RF sessie gereed"));
     _securityActions|=2;return;
   }
   if(_securityState==3)handleFrame(f,rssi);
@@ -398,6 +398,10 @@ void HMNode::poll() {
     if((uint32_t)(now-_lastPairRequest)>=1500UL) { sendOpenPairRequest(); _lastPairRequest=millis(); }
     return;
   }
+  // Blijf I2C en AHT10 uitlezen terwijl de radiosessie opnieuw wordt opgebouwd.
+  // Anders ontbreken de metingen gedurende iedere verbindingsonderbreking.
+  pollI2C();
+  pollAht10();
   if(_securityState!=3) {
     if(_securityState && (uint32_t)(now-_securityTime)>=3000UL) {
       if(_securityState==1)sendHello();
@@ -414,7 +418,5 @@ void HMNode::poll() {
   if(paired() && (now-_lastCapabilitiesTx>=30000UL)) { sendCapabilities(); _lastCapabilitiesTx=now; }
   if(paired() && now-_lastTelemetryTx>=_telemetryInterval) { sendTelemetry(); _lastTelemetryTx=millis(); _telemetryInterval=10000UL+jitter(4001); }
   if(paired() && now-_lastRetry>=_pingInterval) { Hermesh::Frame ping; ping.type=Hermesh::MessageType::PING; ping.nodeId=_record.nodeId; ping.address=_record.address; ping.sequence=++_sequence; sendFrame(ping); _lastRetry=millis(); _pingInterval=5000UL+jitter(2001); }
-  pollI2C();
-  pollAht10();
   pollOutputs();
 }

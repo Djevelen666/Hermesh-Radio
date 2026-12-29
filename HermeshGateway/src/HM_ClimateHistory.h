@@ -10,7 +10,7 @@ public:
   static constexpr size_t MAX_POINTS=HISTORY_WINDOW_SECONDS/Hermesh::AHT_INTERVAL_MIN+1;
   void begin(fs::FS& fs) { _fs=&fs; }
   void record(uint32_t nodeId, int16_t temperature10, uint16_t humidity10,
-              uint16_t intervalSeconds, uint32_t& lastBucket);
+              uint16_t intervalSeconds, uint32_t& lastBucket, uint16_t ageSeconds=0);
   size_t read(uint32_t nodeId, uint32_t since, uint32_t until, Point* out, size_t capacity);
   static uint32_t currentTime();
 private:

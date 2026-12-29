@@ -36,3 +36,24 @@ Kies voor de ESP32-S3 16 MB flash en de sketchspecifieke `partitions.csv`;
 de beide OTA-partities zijn elk 3 MB. Zie `BasicGateway/OTA_PARTITION_NOTES.md`
 voor de exacte Arduino CLI-opdracht. De Uno-node gebruikt dezelfde
 LoRa-library en staat los van de gateway-OTA.
+
+## Reolink-camera
+
+Open op de hoofdpagina **Camera** en gebruik de driepuntsknop om een lokale
+Reolink-camera, zoals de RLC-510WA, in te stellen. Vul het lokale IPv4-adres,
+een camera-gebruiker en diens wachtwoord in. Schakel in de Reolink-instellingen
+de HTTP-poort en CGI-toegang in. Hermesh haalt elke vijf seconden een JPEG op
+zolang de camerapagina open is. Het wachtwoord wordt niet naar de browser
+teruggestuurd; het staat in de private gatewayopslag. De verbinding tussen
+gateway en camera gebruikt op dit moment lokale HTTP, dus gebruik hiervoor een
+apart camera-account op een vertrouwd thuisnetwerk. Live video en audio zijn
+nog niet onderdeel van deze camerapagina.
+
+## AHT10-metingen
+
+De node meet standaard elke 15 seconden wanneer I2C is ingeschakeld. Sinds
+node 0.1.3 loopt de meetlus ook tijdens herstel van de beveiligde radiosessie.
+De gateway bewaart nieuwe samples met hun meettijd. Het seriële commando `l`
+op de gateway toont per node de meetinterval, laatste samplenummer en leeftijd
+van de laatste sensormeting. De nodefirmware moet afzonderlijk worden geüpload;
+een gatewayupdate werkt de Uno niet bij.

@@ -40,9 +40,10 @@ void HMClimateHistory::cleanup(uint32_t day) {
 }
 
 void HMClimateHistory::record(uint32_t id,int16_t temperature10,uint16_t humidity10,
-                              uint16_t intervalSeconds,uint32_t& lastBucket) {
+                              uint16_t intervalSeconds,uint32_t& lastBucket,uint16_t ageSeconds) {
   uint32_t now=currentTime();
-  if(!_fs || !now || temperature10< -400 || temperature10>850 || humidity10>1000) return;
+  if(!_fs || !now || ageSeconds>now-1700000000UL || temperature10< -400 || temperature10>850 || humidity10>1000) return;
+  now-=ageSeconds;
   if(!Hermesh::validAhtInterval(intervalSeconds)) intervalSeconds=Hermesh::AHT_INTERVAL_DEFAULT;
   uint32_t bucket=now/intervalSeconds;
   if(lastBucket>=bucket) return;

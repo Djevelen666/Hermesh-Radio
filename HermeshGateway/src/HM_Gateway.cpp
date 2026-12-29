@@ -375,15 +375,17 @@ void HMGateway::handleFrame(const Hermesh::Frame& f,int rssi) {
         if(r.ahtValid) {
           r.temperature10=t; r.humidity10=h;
           uint32_t now=millis(); bool newSample=true;
+          uint16_t sampleAge=0;
           if(f.length>=31) {
             uint16_t sample=(uint16_t)f.payload[27]|((uint16_t)f.payload[28]<<8);
             uint16_t age=(uint16_t)f.payload[29]|((uint16_t)f.payload[30]<<8);
+            sampleAge=age;
             newSample=!r.ahtSampleSeen || sample!=r.ahtSample;
             r.ahtSample=sample; r.ahtSampleSeen=true;
             r.sensorSeen=now-(uint32_t)age*1000UL;
-            if(age>45) newSample=false;
+            if(age>(uint32_t)r.ahtInterval+30UL) newSample=false;
           } else r.sensorSeen=now;
-          if(newSample) _climateHistory.record(r.nodeId,t,h,r.ahtInterval,r.lastClimateBucket);
+          if(newSample) _climateHistory.record(r.nodeId,t,h,r.ahtInterval,r.lastClimateBucket,sampleAge);
         }
       } else r.ahtValid=false;
     }

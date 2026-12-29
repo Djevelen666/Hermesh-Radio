@@ -503,16 +503,18 @@ function route() {
   const nodes = location.hash === '#nodes';
   const settingsPage = location.hash === '#settings';
   const systemPage = location.hash === '#system';
+  const managePage = location.hash === '#manage';
   const versionsPage = location.hash === '#versions';
   const updatesPage = location.hash === '#updates';
   const automationPage = location.hash === '#automation';
   const groupsPage = location.hash === '#groups';
   const management = automationPage?'automation':groupsPage?'groups':'';
   const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
-  $('home-view').hidden = nodes || settingsPage || systemPage || versionsPage || updatesPage || !!management || !!climate;
+  $('home-view').hidden = nodes || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
   $('nodes-view').hidden = !nodes;
   $('settings-view').hidden = !settingsPage;
   $('system-view').hidden = !systemPage;
+  $('manage-view').hidden = !managePage;
   $('versions-view').hidden = !versionsPage;
   $('updates-view').hidden = !updatesPage;
   $('climate-view').hidden = !climate;
@@ -847,7 +849,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
-    '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates; afmelden staat bij systeembeheer.','Houtkachelmeldingen staan bij Thermostaten.'],
+    '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates.','Beheer heeft toegang per browser, afmelden en installatie wissen.','Houtkachelmeldingen staan bij Thermostaten.'],
     '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
     '0.1.16':['Tik op een Hermesh-versie om de wijzigingen van die versie te bekijken.','Eerdere vastgelegde versies zijn in hetzelfde overzicht te kiezen.'],
     '0.1.15':['Schakelopdrachten tonen Schakelt…, Bevestigd of Niet bevestigd op basis van het nodeantwoord.'],

@@ -95,7 +95,7 @@
     </div>
     <div id="settings-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
-      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings" aria-current="page">Algemeen en uiterlijk</a><a href="#system">Systeem en logs</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings" aria-current="page">Algemeen en uiterlijk</a><a href="#system">Systeem en logs</a><a href="#manage">Beheer</a></nav>
       <section class="panel">
         <h2>Instellingen</h2>
         <form id="settings-form">
@@ -129,24 +129,12 @@
             <label>Temperatuur <select id="setting-unit"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option></select></label>
             <small id="appearance-save-status" class="save-status" role="status"></small>
           </fieldset>
-          <fieldset id="access-panel" hidden><legend>Toegang per browser</legend>
-            <p>Maak een eenmalige uitnodiging voor een toestel. De uitnodiging vervalt na 15 minuten en kan maar één keer worden gebruikt.</p>
-            <label>Naam toestel <input id="access-name" maxlength="24" placeholder="Bijvoorbeeld Telefoon Nick"></label>
-            <button type="button" id="access-create">Uitnodiging maken</button>
-            <div id="access-invite" hidden>
-              <p id="access-token" role="status"></p>
-              <div id="access-qr" aria-label="QR-code voor Hermesh-uitnodiging"></div>
-              <label>Deellink <input id="access-invite-link" readonly></label>
-              <button type="button" id="access-copy-link">Link kopiëren</button>
-            </div>
-            <div id="access-list"></div>
-          </fieldset>
         </form>
       </section>
     </div>
     <div id="system-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
-      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen en uiterlijk</a><a href="#system" aria-current="page">Systeem en logs</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen en uiterlijk</a><a href="#system" aria-current="page">Systeem en logs</a><a href="#manage">Beheer</a></nav>
       <section class="panel">
         <h2>Systeemstatus</h2>
         <div class="grid">
@@ -156,7 +144,7 @@
         <div id="system-nodes"></div>
       </section>
       <section class="panel">
-        <h2>Beheer</h2>
+        <h2>Versie Beheer</h2>
         <nav class="system-menu" aria-label="Systeembeheer">
           <a href="#versions"><strong>Versies en opslag</strong><small>Firmware, app, wijzigingslijsten en geheugen</small><span aria-hidden="true">›</span></a>
           <a href="#updates"><strong>Updates</strong><small>Nieuwe versie zoeken of firmwarebestand uploaden</small><span aria-hidden="true">›</span></a>
@@ -170,12 +158,29 @@
         <div id="daily-report" role="status">Nog geen rapport beschikbaar.</div>
       </section>
       <section class="panel"><h2>Gatewaylogs</h2><pre id="logs">Laden…</pre></section>
+    </div>
+    <div id="manage-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen en uiterlijk</a><a href="#system">Systeem en logs</a><a href="#manage" aria-current="page">Beheer</a></nav>
+      <section id="access-panel" class="panel" hidden>
+        <h2>Toegang per browser</h2>
+        <p>Maak een eenmalige uitnodiging voor een toestel. De uitnodiging vervalt na 15 minuten en kan maar één keer worden gebruikt.</p>
+        <label>Naam toestel <input id="access-name" maxlength="24" placeholder="Bijvoorbeeld Telefoon Nick"></label>
+        <button type="button" id="access-create">Uitnodiging maken</button>
+        <div id="access-invite" hidden>
+          <p id="access-token" role="status"></p>
+          <div id="access-qr" aria-label="QR-code voor Hermesh-uitnodiging"></div>
+          <label>Deellink <input id="access-invite-link" readonly></label>
+          <button type="button" id="access-copy-link">Link kopiëren</button>
+        </div>
+        <div id="access-list"></div>
+      </section>
+      <section class="panel"><h2>Toegang</h2><button type="button" id="logout">Afmelden</button></section>
       <section id="install-reset-panel" class="panel reset-panel" hidden>
         <h2>Installatie wissen</h2>
         <p>Hiermee wis je wifi, gebruikers, koppelingen, instellingen en geschiedenis van de gateway. Zet aangesloten apparatuur vooraf veilig uit. Bereikbare nodes krijgen een ontkoppelverzoek. Een onbereikbare node moet je apart resetten voordat je hem opnieuw koppelt.</p>
         <button id="install-reset-open" class="danger-button" type="button">Hele installatie wissen</button>
       </section>
-      <section class="panel"><h2>Toegang</h2><button type="button" id="logout">Afmelden</button></section>
     </div>
     <div id="versions-view" hidden>
       <nav><a href="#system">← Systeem en logs</a></nav>

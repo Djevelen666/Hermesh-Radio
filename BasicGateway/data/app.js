@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.19';
+const WEB_UI_VERSION = '0.1.20';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -953,6 +953,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.17':['Versieaanduiding afgestemd op Hermesh Web 0.1.20.'],
     '0.1.16':['Rechtstreekse lokale Connexoon-koppeling met TLS-verificatie.','Rolluiken worden op de achtergrond uitgelezen en alleen ondersteunde opdrachten zijn beschikbaar.'],
     '0.1.15':['Beheertoegang kan via de fysieke USB-poort worden hersteld zonder de nodegegevens te wissen.'],
     '0.1.14':['Veilige controle op beschikbare gatewayupdates en optionele automatische installatie.','De TLS-identiteit wordt uit privéopslag geladen in plaats van uit openbare firmware.'],
@@ -961,6 +962,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.20':['Homepage heeft compacte navigatieknoppen.','Gatewaystatus en de melding over tijdelijk ontbrekende nodegegevens staan samen zonder overlap.','De aparte instelling voor houtkachelmeldingen is uit het scherm gehaald.'],
     '0.1.19':['Rolluikpagina kan de Connexoon rechtstreeks koppelen en gevonden rolluiken bedienen.','Verbindingsgegevens zijn alleen voor de beheerder zichtbaar; het token wordt na opslaan niet teruggestuurd.'],
     '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates.','Beheer heeft toegang per browser, afmelden en installatie wissen.','Houtkachelmeldingen staan bij Thermostaten.'],
     '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
@@ -1131,7 +1133,6 @@ async function checkDailyReport() {
 }
 setInterval(checkDailyReport,60000);
 $('daily-notification-option').hidden=!navigator.userAgent.includes('HermeshDailyNotifications');
-$('wood-device-option').hidden=!navigator.userAgent.includes('HermeshWoodNotifications');
 
 const resetDialog=document.createElement('dialog');
 resetDialog.className='card-options-dialog';

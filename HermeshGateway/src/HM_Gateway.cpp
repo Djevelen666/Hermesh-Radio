@@ -18,6 +18,13 @@ bool HMGateway::startPairSearch() {
   Serial.println(F("Pair zoeken gestart (maximaal 60 seconden)"));
   return true;
 }
+bool HMGateway::cancelPairSearch() {
+  if(!pairSearchActive()) return false;
+  _pairSearchActive=false;
+  _pairSearchUntil=0;
+  Serial.println(F("Pair zoeken geannuleerd"));
+  return true;
+}
 bool HMGateway::pairSearchActive() const {
   return _pairSearchActive && (int32_t)(_pairSearchUntil-millis())>0;
 }

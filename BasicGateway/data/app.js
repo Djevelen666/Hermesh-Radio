@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.23';
+const WEB_UI_VERSION = '0.1.24';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -22,7 +22,7 @@ let dashboardLayout=[], dashboardReady=false, dashboardEditing=false, dashboardD
 let dashboardDrag=null, dashboardLoading=false, legacyDashboard=null;
 let climateFavoriteBusy=false;
 let favoriteOrder=[];
-const pairSearch={starting:false,active:false,endAt:0,timer:0,revision:0};
+const pairSearch={starting:false,canceling:false,active:false,endAt:0,timer:0,revision:0};
 let dashboardGroups=[];
 const groupPending=new Map();
 let automationData=null, automationEditing=false, automationLoad=0, automationSignature='', managementPage='';
@@ -408,7 +408,6 @@ logoutDialog.addEventListener('click',async event=>{
   try {await request('/api/logout',{});location.replace('/login');}
   catch(error) {logoutSending=false;button.disabled=false;logoutDialog.querySelector('[data-logout-status]').textContent='Afmelden mislukt · '+error.message;}
 });
-loadBrowserAccess();
 function setOtaStatus(message,kind='') {
   const status=$('ota-status');
   status.textContent=message;
@@ -456,7 +455,7 @@ function notice(message, error=false) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { box.hidden = true; }, 6000);
 }
-const pairSearchButton=$('pair-search'), pairSearchStatus=$('pair-search-status');
+const pairSearchButton=$('pair-search'), pairCancelButton=$('pair-cancel'), pairSearchStatus=$('pair-search-status');
 const pairSearchLabel=pairSearchButton.textContent, pairSearchHint=pairSearchStatus.textContent;
 let pendingCount=0;
 function renderPendingPanel() {
@@ -464,6 +463,8 @@ function renderPendingPanel() {
 }
 function renderPairSearchState() {
   renderPendingPanel();
+  pairCancelButton.hidden=!pairSearch.active;
+  pairCancelButton.disabled=pairSearch.canceling;
   clearTimeout(pairSearch.timer);
   const ms=pairSearch.endAt-Date.now();
   const seconds=Math.max(0,Math.ceil(ms/1000));
@@ -1157,6 +1158,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.21':['Zoeken naar nodes kan direct worden geannuleerd.'],
     '0.1.20':['Connexoon leest het volledige apparatenoverzicht minder vaak uit.','Het inlogscherm kan de Hermesh-app openen om een uitnodiging te scannen.'],
     '0.1.19':['Grote Somfy-apparatenoverzichten worden in PSRAM verwerkt, met aparte meldingen voor te grote antwoorden en geheugentekort.'],
     '0.1.18':['Webbestanden blijven laadbaar als de browsersessie verloopt; de toegang tot gegevens blijft beveiligd.'],
@@ -1169,6 +1171,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.24':['Favorietenkaart gebruikt hetzelfde transparante kaartmenu als de andere kaarten.','De gatewaystatus krijgt bij het openen voorrang en reageert sneller op een trage verbinding.','Koppelverzoeken staan in de zoekkaart en het zoeken kan worden geannuleerd.'],
     '0.1.23':['Rolluikkaarten zijn compacter, kunnen per toestel worden versleept en werken ook als favoriet op het dashboard.','De Connexoon-instellingen staan achter de driepuntsknop.','Nodegegevens worden met minder gelijktijdige verzoeken ververst.','Afmelden vraagt een bevestiging met vijf seconden wachttijd.'],
     '0.1.22':['Versieoverzicht aangevuld met de Connexoon-geheugenverbetering.'],
     '0.1.21':['De pagina kan na een verlopen aanmelding de opmaak laden en naar het inlogscherm gaan.'],
@@ -1889,14 +1892,14 @@ async function refresh() {
   refreshing=true;
   try {
     const revision=pairSearch.revision,requestedAt=Date.now();
-    const status=await request('/api/status');
-    if(revision===pairSearch.revision && !pairSearch.starting) syncPairSearch(status,requestedAt);
+    const status=await request('/api/status',undefined,8000);
+    if(revision===pairSearch.revision && !pairSearch.starting && !pairSearch.canceling) syncPairSearch(status,requestedAt);
     failures=0;
     $('connection').className='connection online';
     $('connection-label').textContent='Gateway bereikbaar';
     $('radio').textContent=status.radioReady?'RFM95 gereed':'Niet gereed';
     try {
-      lastNodes=await request('/api/nodes');
+      lastNodes=await request('/api/nodes',undefined,10000);
       lastNodeResponseAt=Date.now();
       watchCommands(lastNodes);renderNodes(lastNodes);renderDashboard(lastNodes);renderSystem(lastNodes);
       setNodesFresh(true);importLegacyDashboard();
@@ -1906,6 +1909,7 @@ async function refresh() {
     refreshAuxiliary(status);
   } catch(error) {
     if(Date.now()-lastNodeResponseAt>30000) setNodesFresh(false);
+    if(!lastNodeResponseAt && failures===0) $('connection-label').textContent='Gateway reageert langzaam';
     if(++failures>=2) {
       $('connection').className='connection offline';
       $('connection-label').textContent=error.name==='AbortError'?'Gateway reageert te langzaam':
@@ -2130,6 +2134,25 @@ pairSearchButton.addEventListener('click',async()=>{
     refresh();
   }
 });
+pairCancelButton.addEventListener('click',async()=>{
+  if(!pairSearch.active || pairSearch.canceling) return;
+  pairSearch.canceling=true;
+  pairSearch.revision++;
+  renderPairSearchState();
+  try {
+    await request('/api/pair/cancel',{});
+    pairSearch.active=false;
+    pairSearch.endAt=0;
+    gatewayFeedback('Zoeken naar nodes geannuleerd');
+  } catch(error) {
+    notice('Zoeken annuleren mislukt · '+error.message,true);
+  } finally {
+    pairSearch.canceling=false;
+    pairSearch.revision++;
+    renderPairSearchState();
+    refresh();
+  }
+});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && location.hash==='#nodes') {
     if(pairSearch.endAt) renderPairSearchState();
@@ -2139,7 +2162,10 @@ document.addEventListener('visibilitychange',()=>{
 async function startDashboard() {
   syncAppearanceFields(displayPreferences(deviceAppearance || gatewaySettings));
   if(deviceAppearance) applyDisplaySettings();
-  await Promise.allSettled([loadSettings().then(loadDashboardLayout),refresh()]);
+  const settingsLoad=Promise.allSettled([loadSettings().then(loadDashboardLayout)]);
+  await refresh();
+  loadBrowserAccess();
+  await settingsLoad;
   checkDailyReport();
 }
 startDashboard(); setInterval(refresh, 10000);

@@ -38,6 +38,9 @@ nav a{color:#93c5fd}
 .pair-search-head p{margin:0}
 .pair-search-head button{min-height:44px;min-width:10.5em;font-variant-numeric:tabular-nums}
 .pair-search-head button:disabled{opacity:1;cursor:progress}
+.pair-search-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pair-pending{margin-top:14px;padding-top:12px;border-top:1px solid var(--hm-border,#304554)}
+.pair-pending h3{margin:0 0 6px;font-size:1rem}
 .node-summary{cursor:pointer;font-size:1.05rem;padding:5px 0}
 .node-details[open]>.node-summary{margin-bottom:14px}
 .mode-row select,.mode-row input,.node-name{background:#0f1c25;color:#fff;border:1px solid #526b7a;border-radius:5px;padding:7px}
@@ -87,7 +90,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,su
 main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-width:0}
 .climate-card,.favorite-card,.node-card{overflow-wrap:anywhere}
 @media(max-width:700px){
-  .pair-search-head button{width:100%}
+  .pair-search-actions{width:100%}
+  .pair-search-actions button{flex:1;min-width:0}
   header{padding:10px max(12px,env(safe-area-inset-left));gap:8px;flex-wrap:nowrap;align-items:center}
   header>div:first-child{min-width:0}
   h1{font-size:1.25rem}
@@ -613,10 +617,11 @@ body>header>div:first-child{min-width:0}
 .dashboard-card{position:relative;container:dashboard-card / inline-size;-webkit-touch-callout:none;user-select:none}
 .compact-label{display:none}
 .dashboard-content>h2,.climate-card-heading{padding-right:36px}
-.card-menu-trigger{position:absolute;top:8px;right:8px;width:36px;height:36px;
+.dashboard-card button.card-menu-trigger{position:absolute;top:8px;right:8px;width:36px;height:36px;
   min-width:0;padding:0;display:grid;place-items:center;font-size:1.35rem;line-height:1;
-  background:transparent;border:1px solid transparent;color:inherit;opacity:.7}
-.card-menu-trigger:hover,.card-menu-trigger:focus-visible{opacity:1;border-color:var(--hm-border)}
+  border:1px solid transparent;color:inherit;opacity:.7}
+:root button:not(.danger):not(.star):not([aria-pressed]).card-menu-trigger{background:transparent}
+.dashboard-card button.card-menu-trigger:hover,.dashboard-card button.card-menu-trigger:focus-visible{opacity:1;border-color:var(--hm-border)}
 .dashboard-card.press-active{outline:2px solid var(--hm-accent);outline-offset:2px}
 .dashboard-card.dragging{opacity:.65}
 .favorite-row{cursor:grab}

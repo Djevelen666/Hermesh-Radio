@@ -41,6 +41,7 @@ public:
   bool begin(fs::FS& filesystem, const char* registryPath="/hermesh_nodes.csv");
   void poll();
   bool startPairSearch();
+  bool cancelPairSearch();
   bool pairSearchActive() const;
   bool pairSearchFound() const { return _pairSearchFound; }
   uint8_t pairSearchRemainingSeconds() const;

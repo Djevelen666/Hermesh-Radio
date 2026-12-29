@@ -169,6 +169,7 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   _server.on("/api/thermostat/delete", HTTP_POST, [this](){ deleteThermostat(); });
   _server.on("/api/pending", HTTP_GET, [this](){ sendPending(); });
   _server.on("/api/pair/search", HTTP_POST, [this](){ startPairSearch(); });
+  _server.on("/api/pair/cancel", HTTP_POST, [this](){ cancelPairSearch(); });
   _server.on("/api/logs", HTTP_GET, [this](){ sendLogs(); });
   _server.on("/api/pair/approve", HTTP_POST, [this](){ approve(); });
   _server.on("/api/pair/reject", HTTP_POST, [this](){ reject(); });
@@ -696,6 +697,12 @@ void HMWeb::startPairSearch() {
   bool ok=_gateway && _radioReady && _gateway->startPairSearch();
   log(ok?"Zoeken naar nodes gestart (60 seconden)":"Zoeken naar nodes kon niet starten");
   _server.send(ok?200:409,"application/json",ok?"{\"ok\":true,\"seconds\":60}":"{\"ok\":false}");
+}
+
+void HMWeb::cancelPairSearch() {
+  if(!_gateway) { _server.send(409,"application/json","{\"ok\":false}"); return; }
+  if(_gateway->cancelPairSearch()) log("Zoeken naar nodes geannuleerd");
+  _server.send(200,"application/json","{\"ok\":true}");
 }
 
 void HMWeb::approve() {

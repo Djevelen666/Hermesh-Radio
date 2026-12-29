@@ -57,3 +57,12 @@ De gateway bewaart nieuwe samples met hun meettijd. Het seriële commando `l`
 op de gateway toont per node de meetinterval, laatste samplenummer en leeftijd
 van de laatste sensormeting. De nodefirmware moet afzonderlijk worden geüpload;
 een gatewayupdate werkt de Uno niet bij.
+
+## Webinterface 0.1.26
+
+De HTTPS-proxy verwerkt TLS-handshakes achter elkaar omdat gelijktijdige
+handshakes op de ESP32-S3 onvoldoende aaneengesloten geheugen overlieten.
+Afgeronde verbindingen worden eerder vrijgegeven. Als het stylesheet toch
+een keer niet aankomt, probeert de pagina het opnieuw te laden. De klimaatgrafiek
+toont temperatuur en luchtvochtigheid als vloeiende lijnen; een langere
+meetonderbreking blijft als onderbreking in de lijn zichtbaar.

@@ -39,9 +39,9 @@ static void tlsWorker(void* arg) {
     sockaddr_in dest={}; dest.sin_family=AF_INET;
     dest.sin_port=htons(8080); dest.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
     if(local>=0 && connect(local,(sockaddr*)&dest,sizeof(dest))==0) {
-      uint32_t last=millis(); bool ok=true;int sent=0;
+      uint32_t last=millis(); bool ok=true, responseStarted=false;int sent=0;
       while(sent<first) {int w=send(local,buf+sent,first-sent,0);if(w<=0){ok=false;break;}sent+=w;}
-      while(ok && (uint32_t)(millis()-last)<15000UL) {
+      while(ok && (uint32_t)(millis()-last)<(responseStarted?2500UL:15000UL)) {
         fd_set readfds; FD_ZERO(&readfds); FD_SET(fd,&readfds); FD_SET(local,&readfds);
         timeval tv={0,100000};
         int ready=select(max(fd,local)+1,&readfds,nullptr,nullptr,&tv);
@@ -58,6 +58,7 @@ static void tlsWorker(void* arg) {
           if(n<=0) break;
           int sent=0;
           while(sent<n) { int w=esp_tls_conn_write(tls,buf+sent,n-sent); if(w<=0){ok=false;break;} sent+=w; }
+          responseStarted=true;
           last=millis();
         }
       }
@@ -76,7 +77,7 @@ static void tlsListener(void*) {
   if(listener<0) { vTaskDelete(nullptr); return; }
   int yes=1; setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
   sockaddr_in addr={}; addr.sin_family=AF_INET; addr.sin_port=htons(443); addr.sin_addr.s_addr=htonl(INADDR_ANY);
-  if(bind(listener,(sockaddr*)&addr,sizeof(addr)) || listen(listener,3)) {
+  if(bind(listener,(sockaddr*)&addr,sizeof(addr)) || listen(listener,8)) {
     close(listener); Serial.println(F("HTTPS: poort 443 niet beschikbaar")); vTaskDelete(nullptr); return;
   }
   Serial.println(F("HTTPS: actief op poort 443"));
@@ -84,13 +85,13 @@ static void tlsListener(void*) {
     int fd=accept(listener,nullptr,nullptr);
     if(fd<0) { delay(50); continue; }
     // Wacht kort op een vrije TLS-verbinding wanneer een browser parallel laadt.
-    if(xSemaphoreTake(tlsSlots,pdMS_TO_TICKS(7000))!=pdTRUE) { close(fd); continue; }
+    if(xSemaphoreTake(tlsSlots,pdMS_TO_TICKS(15000))!=pdTRUE) { close(fd); continue; }
     if(xTaskCreate(tlsWorker,"hmTls",8192,(void*)(intptr_t)fd,2,nullptr)!=pdPASS) {
       close(fd); xSemaphoreGive(tlsSlots);
     }
   }
 }
 bool startHermeshTls() {
-  tlsSlots=xSemaphoreCreateCounting(2,2);
+  tlsSlots=xSemaphoreCreateCounting(1,1);
   return tlsSlots && xTaskCreate(tlsListener,"hmHttps",4096,nullptr,2,nullptr)==pdPASS;
 }

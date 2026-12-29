@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.25';
+const WEB_UI_VERSION = '0.1.26';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -1315,6 +1315,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.23':['HTTPS geeft afgeronde verbindingen eerder vrij, zodat webbestanden bij het openen meer ruimte krijgen.'],
     '0.1.22':['Reolink-camera kan lokaal worden gekoppeld; beelden worden alleen op de camerapagina opgehaald.','Temperatuurgeschiedenis gebruikt de werkelijke meettijd van een ontvangen sample.'],
     '0.1.21':['Zoeken naar nodes kan direct worden geannuleerd.'],
     '0.1.20':['Connexoon leest het volledige apparatenoverzicht minder vaak uit.','Het inlogscherm kan de Hermesh-app openen om een uitnodiging te scannen.'],
@@ -1329,6 +1330,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.26':['Een gemist stylesheet wordt automatisch opnieuw geladen.','Temperatuur en luchtvochtigheid worden als vloeiende lijnen getekend; onderbrekingen blijven zichtbaar.'],
     '0.1.25':['Dashboard start met minder gelijktijdige HTTPS-verzoeken.','Vijf navigatieknoppen kunnen per toestel met lang indrukken worden verplaatst.','Een Reolink-camera heeft een eigen pagina met instellingen en beeld.'],
     '0.1.24':['Favorietenkaart gebruikt hetzelfde transparante kaartmenu als de andere kaarten.','De gatewaystatus krijgt bij het openen voorrang en reageert sneller op een trage verbinding.','Koppelverzoeken staan in de zoekkaart en het zoeken kan worden geannuleerd.'],
     '0.1.23':['Rolluikkaarten zijn compacter, kunnen per toestel worden versleept en werken ook als favoriet op het dashboard.','De Connexoon-instellingen staan achter de driepuntsknop.','Nodegegevens worden met minder gelijktijdige verzoeken ververst.','Afmelden vraagt een bevestiging met vijf seconden wachttijd.'],
@@ -1587,7 +1589,7 @@ function drawChart(target, data, kind) {
   const x=t=>left+(Math.max(start,Math.min(end,t))-start)/(end-start)*(right-left);
   const y=v=>bottom-(v-low)/(high-low)*(bottom-top);
   const fmt=v=>v.toLocaleString('nl-NL',{maximumFractionDigits:1});
-  let grid='', line='', dots='', previous=0;
+  let grid='', line='', dots='';
   for(let i=0;i<=4;i++) {
     const v=low+(high-low)*i/4, yy=y(v);
     grid+=`<line class="chart-grid" x1="${left}" y1="${yy}" x2="${right}" y2="${yy}"/><text class="chart-label" x="${left-7}" y="${yy+4}" text-anchor="end">${fmt(v)}</text>`;
@@ -1600,11 +1602,33 @@ function drawChart(target, data, kind) {
     const day=historyHours>=12?date.toLocaleDateString('nl-NL',{day:'2-digit',month:'2-digit'}):'';
     grid+=`<text class="chart-label" x="${xx}" y="${bottom+19}" text-anchor="${anchor}">${time}${day?`<tspan x="${xx}" dy="15">${day}</tspan>`:''}</text>`;
   }
+  const runs=[];
+  let run=[];
+  const maxGap=Math.max(60,(Number(data.intervalSeconds)||0)*3);
   for(let i=0;i<points.length;i++) {
-    const t=points[i][0], xx=x(t), yy=y(values[i]);
-    line+=(i===0 || t-previous>data.intervalSeconds*1.5?'M':'L')+xx.toFixed(1)+' '+yy.toFixed(1)+' ';
-    if(points.length<3 || i===points.length-1) dots+=`<circle class="chart-dot" cx="${xx}" cy="${yy}" r="3.5"/>`;
-    previous=t;
+    const t=points[i][0];
+    if(run.length && t-run[run.length-1].t>maxGap) { runs.push(run); run=[]; }
+    run.push({t,x:x(t),y:y(values[i])});
+  }
+  if(run.length) runs.push(run);
+  const number=v=>v.toFixed(1);
+  for(const segment of runs) {
+    if(segment.length===1) {
+      dots+=`<circle class="chart-dot" cx="${number(segment[0].x)}" cy="${number(segment[0].y)}" r="3.5"/>`;
+      continue;
+    }
+    line+=`M${number(segment[0].x)} ${number(segment[0].y)} `;
+    for(let i=1;i<segment.length;i++) {
+      const a=segment[i-1], b=segment[i], before=segment[Math.max(0,i-2)], after=segment[Math.min(segment.length-1,i+1)];
+      const dx=b.x-a.x;
+      if(dx<=0) continue;
+      const slopeA=(b.y-before.y)/Math.max(b.x-before.x,0.01);
+      const slopeB=(after.y-a.y)/Math.max(after.x-a.x,0.01);
+      const lo=Math.min(a.y,b.y), hi=Math.max(a.y,b.y);
+      const c1=Math.max(lo,Math.min(hi,a.y+slopeA*dx/3));
+      const c2=Math.max(lo,Math.min(hi,b.y-slopeB*dx/3));
+      line+=`C${number(a.x+dx/3)} ${number(c1)} ${number(b.x-dx/3)} ${number(c2)} ${number(b.x)} ${number(b.y)} `;
+    }
   }
   const unit=kind==='humidity'?'%':'°'+settings.tempUnit;
   el.innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${kind==='humidity'?'Luchtvochtigheid':'Temperatuur'} in ${unit}, afgelopen ${historyHours} uur" class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}</svg>`;

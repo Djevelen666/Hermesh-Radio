@@ -9,10 +9,10 @@ static const char LOGIN_PAGE[] PROGMEM=R"HTML(
 <!doctype html><html lang="nl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hermesh aanmelden</title>
-<style>body{font:16px system-ui;background:#101820;color:#e8eef2;max-width:420px;margin:12vh auto;padding:16px}input,button{box-sizing:border-box;font:inherit;padding:12px;width:100%;margin:8px 0;border-radius:8px}button{background:#2459a6;color:white;border:0}p{color:#cbd5e1}</style>
+<style>body{font:16px system-ui;background:#101820;color:#e8eef2;max-width:420px;margin:12vh auto;padding:16px}input,button{box-sizing:border-box;font:inherit;padding:12px;width:100%;margin:8px 0;border-radius:8px}button{background:#2459a6;color:white;border:0}p{color:#cbd5e1}a{color:#9bc4ff}</style>
 <h1>Hermesh aanmelden</h1><p>Gebruik je persoonlijke toegangscode of open een uitnodiging.</p>
 <form id="login"><label>Toegangscode<input id="token" type="password" required autocomplete="current-password"></label>
-<button>Open dashboard</button></form><p id="result" role="status"></p>
+<button>Open dashboard</button></form><p><a href="hermesh://scan-invite">Uitnodiging scannen met de Hermesh-app</a></p><p id="result" role="status"></p>
 <script>
 async function signIn(token){const r=await fetch('/api/login',{method:'POST',headers:{'X-Hermesh-Request':'1','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});if(!r.ok)throw Error(r.status===429?'Probeer het later opnieuw.':'Toegang geweigerd.');location.replace('/');}
 document.getElementById('login').addEventListener('submit',async e=>{

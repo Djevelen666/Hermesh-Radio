@@ -13,7 +13,7 @@ constexpr char TEMP_PATH[]="/hm_connexoon.tmp";
 constexpr char API_PATH[]="/enduser-mobile-web/1/enduserAPI";
 constexpr size_t MAX_DEVICE_RESPONSE=2*1024*1024;
 constexpr size_t MAX_COMMAND_RESPONSE=32*1024;
-constexpr uint32_t REFRESH_MS=15000;
+constexpr uint32_t REFRESH_MS=60000;
 
 struct HttpBody {
   explicit HttpBody(size_t maximum):limit(maximum) {}

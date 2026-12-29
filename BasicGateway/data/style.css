@@ -293,13 +293,13 @@ body>header{position:sticky;top:0;z-index:20;padding-top:max(10px,env(safe-area-
 .drag-handle{cursor:grab;touch-action:none;user-select:none;font-size:1.25rem}
 .dashboard-card.dragging{opacity:.65;outline:2px dashed var(--hm-accent);outline-offset:2px}
 .dashboard-card.dragging .drag-handle{cursor:grabbing}
-.settings-nav{margin-bottom:14px}
-.settings-nav a{padding:9px 12px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);text-decoration:none}
+.settings-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:650px;margin-bottom:14px}
+.settings-nav a{display:flex;align-items:center;justify-content:center;min-width:0;min-height:50px;padding:8px 6px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);font-size:clamp(.8rem,2.4vw,.95rem);font-weight:650;line-height:1.18;text-align:center;text-decoration:none;overflow-wrap:anywhere}
 .settings-nav a[aria-current=page]{background:var(--hm-button);color:white;border-color:var(--hm-accent)}
 .system-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.system-menu a{min-width:0;min-height:84px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:3px 12px;padding:14px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);background:var(--hm-subtle);color:inherit;text-decoration:none}
-.system-menu a strong{grid-column:1;font-size:1rem}
-.system-menu a small{grid-column:1;overflow-wrap:anywhere}
+.system-menu a{min-width:0;min-height:94px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:4px 8px;padding:12px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);background:var(--hm-subtle);color:inherit;text-decoration:none}
+.system-menu a strong{grid-column:1;font-size:clamp(.88rem,3.5vw,1rem);line-height:1.2;overflow-wrap:anywhere}
+.system-menu a small{grid-column:1;font-size:clamp(.75rem,2.8vw,.84rem);line-height:1.25;overflow-wrap:anywhere}
 .system-menu a span{grid-column:2;grid-row:1 / 3;align-self:center;color:var(--hm-accent);font-size:1.6rem}
 .system-menu a:hover,.system-menu a:focus-visible{border-color:var(--hm-accent);outline:2px solid var(--hm-accent);outline-offset:2px}
 #access-panel label{display:grid;gap:6px;margin:12px 0}
@@ -313,9 +313,12 @@ body>header{position:sticky;top:0;z-index:20;padding-top:max(10px,env(safe-area-
   .dashboard-grid{grid-template-columns:minmax(0,1fr)}
   .dashboard-card[data-span="2"]{grid-column:span 1}
   .dashboard-toolbar button{min-height:44px}
-  .settings-nav a{min-height:44px;display:inline-flex;align-items:center}
-  .system-menu{grid-template-columns:1fr}
+  .settings-nav{width:100%;max-width:none;gap:6px}
+  .settings-nav a{min-height:52px;padding:7px 3px;font-size:clamp(.82rem,3.8vw,.95rem)}
+  .system-menu{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .system-menu a{min-height:102px;padding:10px}
 }
+@media(max-width:400px){.system-menu a span{display:none}.system-menu a{grid-template-columns:minmax(0,1fr)}}
 
 /* Gezamenlijke favorieten en compacte IO-instellingen */
 .node-columns{grid-template-columns:minmax(0,1fr);align-items:start;gap:8px}

@@ -330,6 +330,7 @@ async function loadBrowserAccess() {
     $('access-panel').hidden=false;
     $('ota-panel').hidden=false;
     $('remote-update-panel').hidden=false;
+    $('updates-access-note').hidden=true;
     $('install-reset-panel').hidden=!gatewaySettings.installationId;
     $('access-list').replaceChildren();
     for(const device of data.devices) {
@@ -348,6 +349,7 @@ async function loadBrowserAccess() {
   } catch(_) {
     isAdmin=false; $('access-panel').hidden=true; $('ota-panel').hidden=true;
     $('remote-update-panel').hidden=true;
+    $('updates-access-note').hidden=false;
     $('install-reset-panel').hidden=true;
   }
 }
@@ -501,14 +503,18 @@ function route() {
   const nodes = location.hash === '#nodes';
   const settingsPage = location.hash === '#settings';
   const systemPage = location.hash === '#system';
+  const versionsPage = location.hash === '#versions';
+  const updatesPage = location.hash === '#updates';
   const automationPage = location.hash === '#automation';
   const groupsPage = location.hash === '#groups';
   const management = automationPage?'automation':groupsPage?'groups':'';
   const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
-  $('home-view').hidden = nodes || settingsPage || systemPage || !!management || !!climate;
+  $('home-view').hidden = nodes || settingsPage || systemPage || versionsPage || updatesPage || !!management || !!climate;
   $('nodes-view').hidden = !nodes;
   $('settings-view').hidden = !settingsPage;
   $('system-view').hidden = !systemPage;
+  $('versions-view').hidden = !versionsPage;
+  $('updates-view').hidden = !updatesPage;
   $('climate-view').hidden = !climate;
   $('automation-view').hidden = !management;
   for(const panel of document.querySelectorAll('[data-management-page]')) panel.hidden=panel.dataset.managementPage!==management;
@@ -524,6 +530,7 @@ function route() {
     if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
   }
   if(systemPage) { refresh(); loadDailyReport(); }
+  if(versionsPage || updatesPage) refresh();
 }
 window.addEventListener('hashchange', route);
 route();
@@ -840,7 +847,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
-    '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.'],
+    '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates; afmelden staat bij systeembeheer.','Houtkachelmeldingen staan bij Thermostaten.'],
     '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
     '0.1.16':['Tik op een Hermesh-versie om de wijzigingen van die versie te bekijken.','Eerdere vastgelegde versies zijn in hetzelfde overzicht te kiezen.'],
     '0.1.15':['Schakelopdrachten tonen Schakelt…, Bevestigd of Niet bevestigd op basis van het nodeantwoord.'],
@@ -1524,7 +1531,7 @@ async function refresh() {
     });
     const [s,results] = await Promise.all([statusRequest,Promise.allSettled([request('/api/nodes'),request('/api/pending'),
       location.hash==='#system'?request('/api/logs'):Promise.resolve(null),
-      location.hash==='#system' || !latestSystemInfo?request('/api/system'):Promise.resolve(null),request('/api/thermostats'),request('/api/update/status')])]);
+      location.hash==='#versions' || !latestSystemInfo?request('/api/system'):Promise.resolve(null),request('/api/thermostats'),request('/api/update/status')])]);
     failures = 0;
     $('connection').className = 'connection online';
     $('connection-label').textContent = 'Gateway bereikbaar';

@@ -21,7 +21,7 @@
   </header>
   <main>
     <div id="notice" role="status" hidden></div>
-    <a id="update-banner" href="#system" hidden>Nieuwe gatewayupdate beschikbaar →</a>
+    <a id="update-banner" href="#updates" hidden>Nieuwe gatewayupdate beschikbaar →</a>
     <div id="data-status" role="status" hidden>Nodegegevens zijn tijdelijk niet actueel. Bediening is gepauzeerd.</div>
     <div id="home-view">
       <div class="dashboard-toolbar">
@@ -45,6 +45,11 @@
           <div id="thermostat-list" class="automation-list"></div>
           <div id="thermostat-editor" hidden></div>
           <small id="thermostat-message" role="status"></small>
+          <div class="wood-notification-setting">
+            <h3>Houtkachelmeldingen</h3>
+            <p>De app controleert ongeveer elke 15 minuten of een thermostaat automatisch naar of uit de houtkachelstand schakelt. Android kan dit uitstellen; de telefoon moet de gateway via wifi of Tailscale kunnen bereiken.</p>
+            <p id="wood-device-option" hidden><a href="hermesh://wood-notifications">Meldingen op dit toestel instellen</a></p>
+          </div>
         </section>
       <section class="panel" data-management-page="groups">
         <h2>Groepen</h2>
@@ -136,7 +141,6 @@
             </div>
             <div id="access-list"></div>
           </fieldset>
-          <button type="button" id="logout">Afmelden</button>
         </form>
       </section>
     </div>
@@ -152,21 +156,40 @@
         <div id="system-nodes"></div>
       </section>
       <section class="panel">
+        <h2>Beheer</h2>
+        <nav class="system-menu" aria-label="Systeembeheer">
+          <a href="#versions"><strong>Versies en opslag</strong><small>Firmware, app, wijzigingslijsten en geheugen</small><span aria-hidden="true">›</span></a>
+          <a href="#updates"><strong>Updates</strong><small>Nieuwe versie zoeken of firmwarebestand uploaden</small><span aria-hidden="true">›</span></a>
+        </nav>
+      </section>
+      <section class="panel">
+        <h2>24-uursrapport</h2>
+        <p>Elke ochtend om 05:00 maakt de gateway een overzicht over de afgelopen 24 uur.</p>
+        <p id="daily-notification-option" hidden><a href="hermesh://daily-notifications">Android-meldingen instellen</a></p>
+        <label id="daily-report-picker" hidden>Rapport <select id="daily-report-date"></select></label>
+        <div id="daily-report" role="status">Nog geen rapport beschikbaar.</div>
+      </section>
+      <section class="panel"><h2>Gatewaylogs</h2><pre id="logs">Laden…</pre></section>
+      <section id="install-reset-panel" class="panel reset-panel" hidden>
+        <h2>Installatie wissen</h2>
+        <p>Hiermee wis je wifi, gebruikers, koppelingen, instellingen en geschiedenis van de gateway. Zet aangesloten apparatuur vooraf veilig uit. Bereikbare nodes krijgen een ontkoppelverzoek. Een onbereikbare node moet je apart resetten voordat je hem opnieuw koppelt.</p>
+        <button id="install-reset-open" class="danger-button" type="button">Hele installatie wissen</button>
+      </section>
+      <section class="panel"><h2>Toegang</h2><button type="button" id="logout">Afmelden</button></section>
+    </div>
+    <div id="versions-view" hidden>
+      <nav><a href="#system">← Systeem en logs</a></nav>
+      <section class="panel">
         <h2>Versies en opslag</h2>
         <div id="system-info" class="system-info-grid"><p>Gegevens laden…</p></div>
         <p class="system-version-note">Nodefirmwareversies worden niet door de huidige nodecommunicatie meegestuurd.</p>
       </section>
-      <section id="ota-panel" class="panel" hidden>
-        <h2>Gatewayfirmware bijwerken</h2>
-        <p>Kies een ESP32-S3 firmwarebestand (.bin). De gateway controleert het bestand, schrijft naar de inactieve OTA-partitie en start daarna opnieuw op.</p>
-        <label class="ota-file-label" for="ota-file">Firmwarebestand</label>
-        <input id="ota-file" type="file" accept=".bin,application/octet-stream">
-        <button id="ota-upload" type="button">Firmware uploaden</button>
-        <progress id="ota-progress" max="100" value="0" hidden></progress>
-        <small id="ota-status" class="ota-status" role="status" aria-live="polite"></small>
-      </section>
+    </div>
+    <div id="updates-view" hidden>
+      <nav><a href="#system">← Systeem en logs</a></nav>
+      <section class="panel"><h2>Updates</h2><p id="updates-access-note">Meld je aan als primaire beheerder om gatewayfirmware bij te werken.</p></section>
       <section id="remote-update-panel" class="panel" hidden>
-        <h2>Gatewayupdates</h2>
+        <h2>Nieuwe gatewayversie</h2>
         <p id="remote-update-state" role="status">Updategegevens laden…</p>
         <progress id="remote-update-progress" max="100" value="0" hidden></progress>
         <div class="update-actions">
@@ -176,23 +199,14 @@
         <label class="update-auto"><input type="checkbox" id="remote-update-auto"> Automatisch installeren rond 03:00</label>
         <small>Updates worden via HTTPS en een ondertekend manifest gecontroleerd. Automatische installatie wacht tot alle gekoppelde nodes online zijn en hun uitgangen uit staan.</small>
       </section>
-      <section class="panel">
-        <h2>24-uursrapport</h2>
-        <p>Elke ochtend om 05:00 maakt de gateway een overzicht over de afgelopen 24 uur.</p>
-        <p id="daily-notification-option" hidden><a href="hermesh://daily-notifications">Android-meldingen instellen</a></p>
-        <label id="daily-report-picker" hidden>Rapport <select id="daily-report-date"></select></label>
-        <div id="daily-report" role="status">Nog geen rapport beschikbaar.</div>
-      </section>
-      <section class="panel">
-        <h2>Houtkachelmeldingen</h2>
-        <p>De Hermesh-app controleert ongeveer elke 15 minuten of een thermostaat automatisch naar of uit de houtkachelstand is geschakeld. Android kan dit uitstellen; de telefoon moet de gateway via wifi of Tailscale kunnen bereiken.</p>
-        <p id="wood-device-option" hidden><a href="hermesh://wood-notifications">Meldingen op dit toestel instellen</a></p>
-      </section>
-      <section class="panel"><h2>Gatewaylogs</h2><pre id="logs">Laden…</pre></section>
-      <section id="install-reset-panel" class="panel reset-panel" hidden>
-        <h2>Installatie wissen</h2>
-        <p>Hiermee wis je wifi, gebruikers, koppelingen, instellingen en geschiedenis van de gateway. Zet aangesloten apparatuur vooraf veilig uit. Bereikbare nodes krijgen een ontkoppelverzoek. Een onbereikbare node moet je apart resetten voordat je hem opnieuw koppelt.</p>
-        <button id="install-reset-open" class="danger-button" type="button">Hele installatie wissen</button>
+      <section id="ota-panel" class="panel" hidden>
+        <h2>Firmwarebestand uploaden</h2>
+        <p>Kies een ESP32-S3 firmwarebestand (.bin). De gateway controleert het bestand, schrijft naar de inactieve OTA-partitie en start daarna opnieuw op.</p>
+        <label class="ota-file-label" for="ota-file">Firmwarebestand</label>
+        <input id="ota-file" type="file" accept=".bin,application/octet-stream">
+        <button id="ota-upload" type="button">Firmware uploaden</button>
+        <progress id="ota-progress" max="100" value="0" hidden></progress>
+        <small id="ota-status" class="ota-status" role="status" aria-live="polite"></small>
       </section>
     </div>
   </main>

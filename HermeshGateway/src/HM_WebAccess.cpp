@@ -130,6 +130,7 @@ bool HMWebAccess::gate(WebServer& s,Middleware::Callback next) {
      (s.uri()=="/api/access/redeem" && s.method()==HTTP_POST)) return next();
   bool admin=s.uri()=="/update" || s.uri().startsWith("/api/web/") ||
     s.uri().startsWith("/api/ota") || s.uri().startsWith("/api/access") ||
+    s.uri()=="/api/connexoon/config" ||
     s.uri().startsWith("/api/install/reset/") ||
     (s.uri().startsWith("/api/update/") && s.method()==HTTP_POST);
   if(!permitted(s,admin)) {

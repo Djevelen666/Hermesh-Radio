@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link rel="stylesheet" href="/style.css?v=0.1.18-rolluiken-voorbeeld">
+  <link rel="stylesheet" href="/style.css?v=0.1.19-connexoon">
 </head>
 <body>
   <header>
@@ -42,34 +42,29 @@
       <section class="panel shutters-intro">
         <div class="shutters-head">
           <div>
-            <span class="shutters-preview-label">Voorbeeldweergave</span>
+            <span class="shutters-preview-label">Connexoon io</span>
             <h2>Rolluiken</h2>
-            <p>Connexoon io Link · nog niet gekoppeld</p>
+            <p id="shutters-connection">Verbinding controleren…</p>
           </div>
           <button type="button" id="shutters-detect" aria-describedby="shutters-detect-status">Detecteer rolluiken</button>
         </div>
-        <small id="shutters-detect-status" role="status">Na de Connexoon-koppeling kan Hermesh de rolluiken ophalen. Er zijn nu geen apparaten gedetecteerd.</small>
+        <small id="shutters-detect-status" role="status">Rolluiken worden via de lokale Connexoon-verbinding opgehaald.</small>
+      </section>
+      <section class="panel" id="shutters-config-panel" hidden>
+        <h2>Connexoon koppelen</h2>
+        <p>Gebruik het lokale IP-adres, de box-PIN en een nieuw token uit Developer Mode. Het token wordt na opslaan niet meer getoond.</p>
+        <form id="shutters-config-form" class="shutters-config-form" autocomplete="off">
+          <label>IP-adres<input id="shutters-ip" type="text" inputmode="decimal" placeholder="192.168.1.36" required></label>
+          <label>Box-PIN<input id="shutters-pin" type="text" inputmode="numeric" placeholder="0000-0000-0000" required></label>
+          <label>Somfy-token<input id="shutters-token" type="password" placeholder="Nieuw token of leeg laten om te behouden" autocomplete="new-password"></label>
+          <button type="submit">Verbinding opslaan</button>
+        </form>
+        <small id="shutters-config-status" role="status"></small>
       </section>
       <section class="panel">
-        <div class="shutters-section-head"><h2>Voorbeeld van de bediening</h2><small>Geen echte standen of opdrachten</small></div>
-        <div class="shutters-grid">
-          <article class="shutter-card">
-            <div class="shutter-card-head"><div><small>Connexoon io</small><h3>Rolluik 1</h3></div><button type="button" class="shutter-star" aria-label="Rolluik 1 als favoriet markeren" disabled>☆</button></div>
-            <div class="shutter-position"><strong>70%</strong><span>Voorbeeldstand</span></div>
-            <div class="shutter-level" aria-hidden="true"><span style="width:70%"></span></div>
-            <input class="shutter-range" type="range" min="0" max="100" value="70" aria-label="Voorbeeldpositie rolluik 1" disabled>
-            <div class="shutter-actions" role="group" aria-label="Voorbeeldbediening rolluik 1"><button type="button" disabled>↑ Open</button><button type="button" disabled>■ Stop</button><button type="button" disabled>↓ Sluit</button></div>
-          </article>
-          <article class="shutter-card">
-            <div class="shutter-card-head"><div><small>Connexoon io</small><h3>Rolluik 2</h3></div><button type="button" class="shutter-star" aria-label="Rolluik 2 als favoriet markeren" disabled>☆</button></div>
-            <div class="shutter-position"><strong>0%</strong><span>Voorbeeldstand</span></div>
-            <div class="shutter-level" aria-hidden="true"><span style="width:0%"></span></div>
-            <input class="shutter-range" type="range" min="0" max="100" value="0" aria-label="Voorbeeldpositie rolluik 2" disabled>
-            <div class="shutter-actions" role="group" aria-label="Voorbeeldbediening rolluik 2"><button type="button" disabled>↑ Open</button><button type="button" disabled>■ Stop</button><button type="button" disabled>↓ Sluit</button></div>
-          </article>
-        </div>
+        <div class="shutters-section-head"><h2>Gevonden rolluiken</h2><small id="shutters-count">Nog geen gegevens</small></div>
+        <div id="shutters-grid" class="shutters-grid"></div>
       </section>
-      <section class="panel shutters-next"><h2>Na het koppelen</h2><p>Hermesh toont de tien rolluiken op deze pagina zodra ze in de Connexoon zijn gevonden. Je kunt hun namen aanpassen, favorieten kiezen en meerdere rolluiken samen bedienen.</p></section>
     </div>
     <div id="automation-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
@@ -251,6 +246,6 @@
     </div>
   </main>
   <script src="/qrcode.js?v=2.0.4"></script>
-  <script src="/app.js?v=0.1.18-rolluiken-voorbeeld"></script>
+  <script src="/app.js?v=0.1.19-connexoon"></script>
 </body>
 </html>

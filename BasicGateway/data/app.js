@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.18';
+const WEB_UI_VERSION = '0.1.19';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -78,6 +78,8 @@ function watchCommands(nodes) {
 }
 let inlineSelectId=0;
 let isAdmin=false, latestSystemInfo=null, latestUpdateStatus=null;
+let shuttersConfigLoaded=false, shuttersLoading=false, shuttersData=null;
+const shutterFavoriteKey='hermeshShutterFavoritesV1';
 // Alleen de stylingkeuzelijsten blijven als zwevende menu's werken.
 function placeMenuPanel(anchor, panel, preferredWidth, heightLimit) {
   const r=anchor.getBoundingClientRect();
@@ -213,7 +215,7 @@ function writePreference(key,value) {
 }
 function clearInstallationPreferences() {
   try {
-    for(const key of [appearanceKey,dashboardKey,installationKey,dailySeenKey,
+    for(const key of [appearanceKey,dashboardKey,installationKey,dailySeenKey,shutterFavoriteKey,
       'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
   } catch(_) {}
 }
@@ -315,7 +317,7 @@ async function request(path, values) {
     }
     if (!response.ok) {
       let detail='';
-      if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/')) {
+    if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/') || path.startsWith('/api/connexoon/')) {
         try { detail=(await response.json()).error || ''; } catch(_) {}
       }
       throw new Error(detail || 'HTTP ' + response.status);
@@ -327,6 +329,8 @@ async function loadBrowserAccess() {
   try {
     const data=await request('/api/access');
     isAdmin=true;
+    $('shutters-config-panel').hidden=false;
+    if(location.hash==='#shutters') loadShuttersConfig();
     $('access-panel').hidden=false;
     $('ota-panel').hidden=false;
     $('remote-update-panel').hidden=false;
@@ -347,7 +351,7 @@ async function loadBrowserAccess() {
       $('access-list').append(row);
     }
   } catch(_) {
-    isAdmin=false; $('access-panel').hidden=true; $('ota-panel').hidden=true;
+    isAdmin=false; $('shutters-config-panel').hidden=true; $('access-panel').hidden=true; $('ota-panel').hidden=true;
     $('remote-update-panel').hidden=true;
     $('updates-access-note').hidden=false;
     $('install-reset-panel').hidden=true;
@@ -533,14 +537,115 @@ function route() {
     historyNode=next; historyData=null; historyRequest++;
     if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
   }
+  if(shuttersPage) { loadShutters(); if(isAdmin) loadShuttersConfig(); }
   if(systemPage) { refresh(); loadDailyReport(); }
   if(versionsPage || updatesPage) refresh();
 }
 window.addEventListener('hashchange', route);
 route();
-$('shutters-detect').addEventListener('click',()=>{
-  $('shutters-detect-status').textContent='Dit is een voorbeeld. Detectie wordt beschikbaar zodra de Connexoon-koppeling is ingericht.';
+function shutterFavorites() {
+  const saved=readPreference(shutterFavoriteKey);
+  return Array.isArray(saved)?saved:[];
+}
+function renderShutters(data) {
+  shuttersData=data;
+  const configured=!!data.configured, ready=!!data.ready;
+  const devices=Array.isArray(data.devices)?data.devices:[];
+  $('shutters-connection').textContent=!configured?'Nog niet gekoppeld':ready?
+    'Lokaal verbonden met Connexoon':data.error?'Verbinding mislukt · '+data.error:'Verbinding wordt opgebouwd…';
+  $('shutters-count').textContent=ready?devices.length+' gevonden':'Nog geen actuele gegevens';
+  $('shutters-detect-status').textContent=data.lastCommandError?'Laatste opdracht mislukt · '+data.lastCommandError:
+    !configured?'Voer hieronder als beheerder de boxgegevens in.':
+    data.error?'Controleer de verbinding, box-PIN en het token.':
+    ready?'0% = open · 100% = gesloten.':'Bezig met uitlezen…';
+  const favorites=shutterFavorites();
+  $('shutters-grid').innerHTML=devices.map(device=>{
+    const url=esc(device.url), label=esc(device.label||'Rolluik');
+    const closure=Number.isInteger(device.closure)&&device.closure>=0&&device.closure<=100?device.closure:null;
+    const active=ready && device.available;
+    const favorite=favorites.includes(device.url);
+    return `<article class="shutter-card">
+      <div class="shutter-card-head"><div><small>${device.available?'Connexoon io':'Tijdelijk offline'}</small><h3>${label}</h3></div>
+      <button type="button" class="shutter-star ${favorite?'selected':''}" data-shutter-favorite="${url}" aria-pressed="${favorite}" aria-label="${favorite?'Verwijder uit favorieten':'Maak favoriet'}">${favorite?'★':'☆'}</button></div>
+      <div class="shutter-position"><strong>${closure===null?'–':closure+'%'}</strong><span>${closure===null?'Stand onbekend':'gesloten'}</span></div>
+      <div class="shutter-level" aria-hidden="true"><span style="width:${closure??0}%"></span></div>
+      <input class="shutter-range" type="range" min="0" max="100" value="${closure??0}" data-shutter-position="${url}" aria-label="Sluitpercentage ${label}" ${active&&device.canPosition&&closure!==null?'':'disabled'}>
+      <div class="shutter-actions" role="group" aria-label="Bediening ${label}">
+        <button type="button" data-shutter-action="open" data-url="${url}" ${active&&device.canOpen?'':'disabled'}>↑ Open</button>
+        <button type="button" data-shutter-action="stop" data-url="${url}" ${active&&device.canStop?'':'disabled'}>■ Stop</button>
+        <button type="button" data-shutter-action="close" data-url="${url}" ${active&&device.canClose?'':'disabled'}>↓ Sluit</button>
+      </div></article>`;
+  }).join('') || '<p>Er zijn nog geen rolluiken gevonden. Controleer of ze in de Somfy-app staan en klik op “Detecteer rolluiken”.</p>';
+}
+async function loadShuttersConfig() {
+  if(!isAdmin || shuttersConfigLoaded) return;
+  try {
+    const config=await request('/api/connexoon/config');
+    $('shutters-ip').value=config.ip||'';
+    $('shutters-pin').value=config.pin||'';
+    $('shutters-token').value='';
+    shuttersConfigLoaded=true;
+  } catch(error) { $('shutters-config-status').textContent='Instellingen niet geladen · '+error.message; }
+}
+async function loadShutters() {
+  if(shuttersLoading || location.hash!=='#shutters') return;
+  shuttersLoading=true;
+  try { renderShutters(await request('/api/connexoon/devices')); }
+  catch(error) { $('shutters-detect-status').textContent='Rolluiken ophalen mislukt · '+error.message; }
+  finally { shuttersLoading=false; }
+}
+$('shutters-config-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button'); button.disabled=true;
+  $('shutters-config-status').textContent='Verbinding opslaan…';
+  try {
+    await request('/api/connexoon/config',{ip:$('shutters-ip').value.trim(),pin:$('shutters-pin').value.trim(),token:$('shutters-token').value.trim()});
+    $('shutters-token').value='';
+    $('shutters-config-status').textContent='Opgeslagen. Hermesh leest de rolluiken uit.';
+    await loadShutters();
+    setTimeout(loadShutters,2500);
+  } catch(error) { $('shutters-config-status').textContent='Opslaan mislukt · '+error.message; }
+  finally { button.disabled=false; }
 });
+$('shutters-detect').addEventListener('click',async()=>{
+  const button=$('shutters-detect');button.disabled=true;
+  $('shutters-detect-status').textContent='Rolluiken zoeken…';
+  try {await request('/api/connexoon/detect',{});setTimeout(loadShutters,1500);setTimeout(loadShutters,4000);}
+  catch(error){$('shutters-detect-status').textContent='Zoeken mislukt · '+error.message;}
+  finally {button.disabled=false;}
+});
+$('shutters-grid').addEventListener('click',async event=>{
+  const star=event.target.closest('[data-shutter-favorite]');
+  if(star) {
+    const url=star.dataset.shutterFavorite;
+    const favorites=shutterFavorites();
+    const next=favorites.includes(url)?favorites.filter(item=>item!==url):[...favorites,url];
+    writePreference(shutterFavoriteKey,next);
+    if(shuttersData) renderShutters(shuttersData);
+    return;
+  }
+  const button=event.target.closest('[data-shutter-action]');
+  if(!button || button.disabled) return;
+  button.disabled=true;
+  try {
+    await request('/api/connexoon/command',{url:button.dataset.url,action:button.dataset.shutterAction});
+    $('shutters-detect-status').textContent='Opdracht in wachtrij bij de Connexoon.';
+    setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
+  } catch(error) { $('shutters-detect-status').textContent='Schakelen mislukt · '+error.message; }
+  finally { button.disabled=false; }
+});
+$('shutters-grid').addEventListener('change',async event=>{
+  const slider=event.target.closest('[data-shutter-position]');
+  if(!slider || slider.disabled) return;
+  slider.disabled=true;
+  try {
+    await request('/api/connexoon/command',{url:slider.dataset.shutterPosition,action:'position',position:slider.value});
+    $('shutters-detect-status').textContent='Nieuwe positie in wachtrij bij de Connexoon.';
+    setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
+  } catch(error) { $('shutters-detect-status').textContent='Positie instellen mislukt · '+error.message; }
+  finally { slider.disabled=false; }
+});
+setInterval(loadShutters,15000);
 function clock() {
   const now = new Date();
   $('clock').textContent = now.toLocaleTimeString('nl-NL');
@@ -848,12 +953,15 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.16':['Rechtstreekse lokale Connexoon-koppeling met TLS-verificatie.','Rolluiken worden op de achtergrond uitgelezen en alleen ondersteunde opdrachten zijn beschikbaar.'],
+    '0.1.15':['Beheertoegang kan via de fysieke USB-poort worden hersteld zonder de nodegegevens te wissen.'],
     '0.1.14':['Veilige controle op beschikbare gatewayupdates en optionele automatische installatie.','De TLS-identiteit wordt uit privéopslag geladen in plaats van uit openbare firmware.'],
     '0.1.13':['Versieoverzicht voor gateway, webinterface en Android-app bijgewerkt.'],
     '0.1.12':['Schakelopdrachten krijgen een eigen volgnummer.','De gateway onderscheidt wachten, bevestigd en geen bevestiging na de retries.'],
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.19':['Rolluikpagina kan de Connexoon rechtstreeks koppelen en gevonden rolluiken bedienen.','Verbindingsgegevens zijn alleen voor de beheerder zichtbaar; het token wordt na opslaan niet teruggestuurd.'],
     '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates.','Beheer heeft toegang per browser, afmelden en installatie wissen.','Houtkachelmeldingen staan bij Thermostaten.'],
     '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
     '0.1.16':['Tik op een Hermesh-versie om de wijzigingen van die versie te bekijken.','Eerdere vastgelegde versies zijn in hetzelfde overzicht te kiezen.'],

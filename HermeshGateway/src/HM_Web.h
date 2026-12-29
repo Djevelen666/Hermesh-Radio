@@ -6,12 +6,13 @@
 #include "HM_WebAccess.h"
 #include "HM_DailyReport.h"
 #include "HM_UpdateManager.h"
+#include "HM_Connexoon.h"
 #ifdef HERMESH_TLS_MIGRATION
 #define HERMESH_GATEWAY_VERSION "0.1.13"
 #else
-#define HERMESH_GATEWAY_VERSION "0.1.14"
+#define HERMESH_GATEWAY_VERSION "0.1.16"
 #endif
-#define HERMESH_WEB_VERSION "0.1.18"
+#define HERMESH_WEB_VERSION "0.1.19"
 class HMWeb {
 public:
   bool begin(HMGateway& gateway,fs::FS& filesystem,bool radioReady=true,HMUpdateManager* updates=nullptr);
@@ -27,6 +28,7 @@ private:
   uint32_t _otaRestartAt=0,_otaWrittenBytes=0,_otaTargetBytes=0;
   String _otaError;
   HMDailyReport _daily;
+  HMConnexoon _connexoon;
   String _installationId, _resetToken;
   uint32_t _resetConfirmedAt=0, _resetRestartAt=0, _resetNextRevoke=0;
   bool _resetPending=false;

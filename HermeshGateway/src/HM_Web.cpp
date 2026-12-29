@@ -85,11 +85,44 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   loadSettings();
   _installationId=HMInstall::identity(filesystem);
   _daily.begin(filesystem);
+  if(!_connexoon.begin(filesystem)) { Serial.println(F("Connexoon-taak kon niet starten")); return false; }
   if(filesystem.exists("/hm_push.cfg")) filesystem.remove("/hm_push.cfg");
   if(filesystem.exists("/hm_push.bak")) filesystem.remove("/hm_push.bak");
   if(filesystem.exists("/hm_push.tmp")) filesystem.remove("/hm_push.tmp");
   _server.on("/api/settings", HTTP_GET, [this](){ sendSettings(); });
   _server.on("/api/settings", HTTP_POST, [this](){ saveSettings(); });
+  _server.on("/api/connexoon/config", HTTP_GET, [this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    _server.send(200,"application/json",_connexoon.statusJson());
+  });
+  _server.on("/api/connexoon/config", HTTP_POST, [this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    String error;
+    if(!_connexoon.configure(_server.arg("ip"),_server.arg("pin"),_server.arg("token"),error)) {
+      _server.send(400,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;
+    }
+    log("Connexoon-instellingen bijgewerkt");
+    _server.send(200,"application/json",_connexoon.statusJson());
+  });
+  _server.on("/api/connexoon/devices", HTTP_GET, [this](){
+    _server.send(200,"application/json",_connexoon.devicesJson());
+  });
+  _server.on("/api/connexoon/detect", HTTP_POST, [this](){
+    bool ok=_connexoon.requestRefresh();
+    _server.send(ok?202:409,"application/json",ok?"{\"ok\":true}":"{\"error\":\"Stel eerst de Connexoon in\"}");
+  });
+  _server.on("/api/connexoon/command", HTTP_POST, [this](){
+    String positionText=_server.arg("position");
+    if(positionText.length()>3 || (_server.arg("action")=="position" && !positionText.length())) {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige positie\"}");return;
+    }
+    for(size_t i=0;i<positionText.length();i++) if(!isdigit((unsigned char)positionText[i])) {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige positie\"}");return;
+    }
+    String error;
+    bool ok=_connexoon.queueCommand(_server.arg("url"),_server.arg("action"),positionText.toInt(),error);
+    _server.send(ok?202:409,"application/json",ok?"{\"queued\":true}":String("{\"error\":\"")+jsonSafe(error)+"\"}");
+  });
   _server.on("/api/dashboard/layout", HTTP_GET, [this](){ sendDashboardLayout(); });
   _server.on("/api/dashboard/layout", HTTP_POST, [this](){ saveDashboardLayout(); });
   _server.on("/api/status", HTTP_GET, [this](){ sendStatus(); });

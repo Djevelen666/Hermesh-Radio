@@ -89,6 +89,37 @@ bool HMWebAccess::begin(fs::FS& filesystem) {
   claimAvailable=!ownerClaimed;
   return claimAvailable || entries[0].active;
 }
+
+bool HMWebAccess::rotateAdminFromUsb(String& newToken) {
+  newToken="";
+  if(!fs) return false;
+  uint8_t bytes[32];
+  esp_fill_random(bytes,sizeof(bytes));
+  const char* hex="0123456789abcdef";
+  char token[65];
+  for(int i=0;i<32;i++) { token[2*i]=hex[bytes[i]>>4]; token[2*i+1]=hex[bytes[i]&15]; }
+  token[64]=0;
+  memset(bytes,0,sizeof(bytes));
+  String hash=hashToken(token);
+  if(!hex64(hash)) { memset(token,0,sizeof(token)); return false; }
+  const Entry previous=entries[0];
+  const bool previousOwner=ownerClaimed, previousClaim=claimAvailable;
+  strlcpy(entries[0].name,"Beheerder",sizeof(entries[0].name));
+  hash.toCharArray(entries[0].hash,sizeof(entries[0].hash));
+  entries[0].active=true;
+  ownerClaimed=true;
+  claimAvailable=false;
+  if(!save()) {
+    entries[0]=previous;
+    ownerClaimed=previousOwner;
+    claimAvailable=previousClaim;
+    memset(token,0,sizeof(token));
+    return false;
+  }
+  newToken=token;
+  memset(token,0,sizeof(token));
+  return true;
+}
 int HMWebAccess::identify(WebServer& s) {
   String cookie=s.header("Cookie"); int pos=0;
   while(pos<(int)cookie.length()) {

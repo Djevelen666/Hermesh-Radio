@@ -190,6 +190,15 @@ void loop() {
       if(serialLine.startsWith("webfile ")) {
         usbWeb.start(LittleFS,serialLine);serialLine="";continue;
       }
+      if(serialLine=="usb-admin-recover") {
+        String newCode;
+        if(web.rotateAdminFromUsb(newCode)) {
+          Serial.print(F("ADMIN RECOVERY CODE: ")); Serial.println(newCode);
+          Serial.println(F("Bewaar deze code; eerder ingelogde beheerderstoestellen moeten opnieuw aanmelden."));
+        } else Serial.println(F("ADMIN RECOVERY FAILED"));
+        for(unsigned int i=0;i<newCode.length();i++)newCode.setCharAt(i,'0');
+        newCode="";
+      }
       if(serialLine.length()==22 && serialLine.startsWith("forgetrevoked ")) {
         bool valid=true;
         for(int i=14;i<22;i++)if(!isxdigit((unsigned char)serialLine[i]))valid=false;
@@ -210,7 +219,7 @@ void loop() {
       for(unsigned int i=0;i<serialLine.length();i++)serialLine.setCharAt(i,'0');
       serialLine="";continue;
     }
-    if(serialLine.length() || c=='s' || c=='w' || c=='f') {
+    if(serialLine.length() || c=='s' || c=='w' || c=='f' || c=='u') {
       if(serialLine.length()<110)serialLine+=c;continue;
     }
     if (c == 'a' || c == 'r') {

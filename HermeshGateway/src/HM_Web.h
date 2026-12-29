@@ -9,13 +9,14 @@
 #ifdef HERMESH_TLS_MIGRATION
 #define HERMESH_GATEWAY_VERSION "0.1.13"
 #else
-#define HERMESH_GATEWAY_VERSION "0.1.14"
+#define HERMESH_GATEWAY_VERSION "0.1.15"
 #endif
 #define HERMESH_WEB_VERSION "0.1.18"
 class HMWeb {
 public:
   bool begin(HMGateway& gateway,fs::FS& filesystem,bool radioReady=true,HMUpdateManager* updates=nullptr);
   void handleClient(); void setRadioReady(bool ready){_radioReady=ready;} void log(const String& message);
+  bool rotateAdminFromUsb(String& newToken) { return _access.rotateAdminFromUsb(newToken); }
 private:
   WebServer _server{8080}; HMWebAccess _access;
   HMGateway* _gateway=nullptr; fs::FS* _fs=nullptr; HMUpdateManager* _updates=nullptr; bool _radioReady=false;

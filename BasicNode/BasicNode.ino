@@ -44,7 +44,7 @@ void setup() {
   }
   Serial.begin(115200);
   while (!Serial) {}
-  Serial.println(F("Hermesh Node v0.1.3 boot"));
+  Serial.println(F("Hermesh Node v0.1.4 boot"));
 #if defined(ARDUINO_ARCH_AVR)
   Serial.print(F("Reset flags="));Serial.println(resetFlags,HEX);
 #endif

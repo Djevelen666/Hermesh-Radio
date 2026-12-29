@@ -55,7 +55,7 @@ private:
   uint16_t _ahtInterval=Hermesh::AHT_INTERVAL_DEFAULT, _ahtSample=0;
   int16_t _temperature10=0;
   uint16_t _humidity10=0;
-  bool _ahtValid=false;
+  bool _ahtValid=false, _ahtTriedE1=false;
   uint32_t _lastI2CStep=0;
   uint8_t _outputState=0, _pulseActive=0, _commandSeen=0;
   uint16_t _commandSequence[4]={0};

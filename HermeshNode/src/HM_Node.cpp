@@ -225,10 +225,15 @@ void HMNode::pollAht10() {
   if(_ahtStep==0) {
     if(_ahtLast && now-_ahtLast<(uint32_t)_ahtInterval*1000UL) return;
     _ahtLast=now;
-    Wire.beginTransmission(0x38); Wire.write((uint8_t)0x71);
-    if(Wire.endTransmission()!=0 || Wire.requestFrom((uint8_t)0x38,(uint8_t)1)!=(uint8_t)1) { _ahtValid=false; return; }
+    // 0x71 is 0x38 with the I2C read bit, not a sensor command byte.
+    if(Wire.requestFrom((uint8_t)0x38,(uint8_t)1)!=(uint8_t)1) { _ahtValid=false; return; }
     uint8_t status=Wire.read(); if(status&0x80) { _ahtValid=false; return; }
-    if(!(status&0x08) && !ahtCommand(0xE1,0x08,0x00)) { _ahtValid=false; return; }
+    // AHT10 gebruikt E1; enkele 0x38-modules vragen BE (AHT20).
+    if(!(status&0x08)) {
+      bool ok=ahtCommand(_ahtTriedE1?0xBE:0xE1,0x08,0x00);
+      _ahtTriedE1=true;
+      if(!ok) { _ahtValid=false; return; }
+    }
     _ahtTime=now; _ahtStep=1; return;
   }
   if(_ahtStep==1) {

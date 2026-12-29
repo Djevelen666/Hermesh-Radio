@@ -52,7 +52,7 @@ nog niet onderdeel van deze camerapagina.
 ## AHT10-metingen
 
 De node meet standaard elke 15 seconden wanneer I2C is ingeschakeld. Sinds
-node 0.1.3 loopt de meetlus ook tijdens herstel van de beveiligde radiosessie.
+node 0.1.4 loopt de meetlus ook tijdens herstel van de beveiligde radiosessie. De AHT-uitlezing gebruikt het I2C-leesadres rechtstreeks en probeert bij ontbrekende kalibratie ook het BE-initialisatiecommando voor compatibele 0x38-sensoren.
 De gateway bewaart nieuwe samples met hun meettijd. Het seriële commando `l`
 op de gateway toont per node de meetinterval, laatste samplenummer en leeftijd
 van de laatste sensormeting. De nodefirmware moet afzonderlijk worden geüpload;

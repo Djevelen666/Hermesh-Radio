@@ -245,6 +245,11 @@ void loop() {
         else Serial.print(F("never"));
         Serial.print(F(" rssi=")); Serial.print(n.lastRssi);
         Serial.print(F(" aht=")); Serial.print(n.ahtValid ? F("ok") : F("geen"));
+        Serial.print(F(" i2c=")); Serial.print(n.i2cEnabled);
+        Serial.print(F(" count=")); Serial.print(n.i2cCount);
+        Serial.print(F(" flags=")); Serial.print(n.i2cFlags,HEX);
+        Serial.print(F(" addrs="));
+        for(uint8_t j=0;j<n.i2cCount;j++) {if(j) Serial.print(',');Serial.print(n.i2cAddresses[j],HEX);}
         Serial.print(F(" interval=")); Serial.print(n.ahtInterval);
         Serial.print(F(" sample=")); Serial.print(n.ahtSample);
         Serial.print(F(" sensorAgeMs="));

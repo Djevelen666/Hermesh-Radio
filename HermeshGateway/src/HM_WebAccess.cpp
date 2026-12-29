@@ -153,6 +153,9 @@ bool HMWebAccess::gate(WebServer& s,Middleware::Callback next) {
   s.sendHeader("Strict-Transport-Security","max-age=31536000");
   if(s.client().remoteIP()!=IPAddress(127,0,0,1)) {s.send(403,"text/plain","Forbidden");return true;}
   if(s.method()==HTTP_POST && !sameOrigin(s)) {s.send(403,"text/plain","Forbidden");return true;}
+  // Deze bestanden bevatten alleen frontendcode. Laat een verlopen sessie de
+  // pagina opmaken en de gebruiker via /api/status naar /login sturen.
+  if(s.method()==HTTP_GET && (s.uri()=="/style.css" || s.uri()=="/app.js" || s.uri()=="/qrcode.js")) return next();
   if(claimAvailable && s.uri()=="/" && s.method()==HTTP_GET && identify(s)<0) {s.sendHeader("Location","/claim");s.send(303,"text/plain","");return true;}
   if((s.uri()=="/login" && s.method()==HTTP_GET) || (s.uri()=="/join" && s.method()==HTTP_GET) ||
      (s.uri()=="/api/login" && s.method()==HTTP_POST) ||

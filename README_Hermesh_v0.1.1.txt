@@ -55,13 +55,14 @@ NODE VERWIJDEREN
 - Na ACK verwijdert gateway de oude registratie. De node gaat daarna opnieuw pairen.
 
 LET OP / TESTSTATUS
-- Deze code is gegenereerd op basis van de aangeleverde ZIP.
-- De JavaScript-syntaxcontrole is geslaagd. Een volledige ESP32-build kon niet worden
-  afgerond: de lokale ESP32-compiler stopte met een Windows-DLL-relocatiefout voordat de
-  projectcode werd gecompileerd. De IDE stond op een oude Gateway-sketch voor Arduino Uno.
-- Deze wijzigingen zijn niet opnieuw op hardware getest.
-- Test eerst met één node en controleer de pinmapping, radioverbinding, EEPROM en LittleFS.
-- De bestaande radiofrequentie/pinnen uit je aangeleverde project zijn behouden.
+- Gatewayfirmware 0.1.14 is voor de ESP32-S3 met 16 MB flash gecompileerd en
+  via de ondertekende GitHub-OTA vanaf een tijdelijke 0.1.13-build geïnstalleerd.
+  Na een extra reset bleef app1 actief met OTA-status VALID.
+- LittleFS, HTTPS en de RFM95 initialiseerden op de aangesloten gateway.
+  Beide bestaande nodes waren daarna opnieuw online met een beveiligde radiosessie.
+- De webbestanden zijn via USB bijgewerkt en byte voor byte teruggelezen.
+- Deze controle bewijst de werking van de geteste gateway; een nieuwe node of
+  andere hardware moet apart worden aangesloten en getest.
 
 PAIRKNOP EN KOPPELVENSTER
 - Via USB/COM6: stuur `resetpair` op 115200 baud met een nieuwe regel. Dit wist de oude pairing, sleutel en bootcounter, behoudt Node-ID en I/O-namen, en schakelt alle inputs en outputs uit. De node meldt `Pairing gewist`.

@@ -15,8 +15,9 @@ Automatische installatie is optioneel en staat standaard uit.
 
 **Publiceer nooit** TLS-privesleutels, radiosleutels, wifi-instellingen,
 een firmwarebestand met ingebedde geheimen of de lokale OTA-migratiebuild.
-De huidige gateway moet eerst lokaal zijn TLS-identiteit naar de private
-LittleFS-bestanden migreren voordat een openbare firmware-update kan starten.
+Een bestaande gateway met de oude ingebedde TLS-sleutel moet eerst lokaal zijn
+TLS-identiteit naar private LittleFS-bestanden migreren voordat een openbare
+firmware-update kan starten. Die migratie is op de huidige testgateway uitgevoerd.
 
 De private release-ondertekensleutel hoort niet in deze repository. Bewaar
 er een offline back-up van; verlies betekent dat een nieuwe verificatiesleutel
@@ -24,8 +25,9 @@ via een vertrouwde lokale firmware-update moet worden geinstalleerd.
 
 Zie `UPDATE_CHANNEL.md` voor de migratie en
 `Hermesh_ReleaseTools/package-update.mjs` voor het maken van een release.
-Er staat nog geen firmware-update online zolang de migratie op de bestaande
-gateway niet fysiek is gecontroleerd.
+De ondertekende gatewayfirmware `0.1.14` staat in `firmware/`; manifest en
+handtekening staan in `updates/`. De OTA-installatie is op de testgateway
+uitgevoerd en na een extra herstart gecontroleerd.
 
 ## Bouwen
 

@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.21';
+const WEB_UI_VERSION = '0.1.22';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -953,6 +953,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.19':['Grote Somfy-apparatenoverzichten worden in PSRAM verwerkt, met aparte meldingen voor te grote antwoorden en geheugentekort.'],
     '0.1.18':['Webbestanden blijven laadbaar als de browsersessie verloopt; de toegang tot gegevens blijft beveiligd.'],
     '0.1.17':['Versieaanduiding afgestemd op Hermesh Web 0.1.20.'],
     '0.1.16':['Rechtstreekse lokale Connexoon-koppeling met TLS-verificatie.','Rolluiken worden op de achtergrond uitgelezen en alleen ondersteunde opdrachten zijn beschikbaar.'],
@@ -963,6 +964,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.22':['Versieoverzicht aangevuld met de Connexoon-geheugenverbetering.'],
     '0.1.21':['De pagina kan na een verlopen aanmelding de opmaak laden en naar het inlogscherm gaan.'],
     '0.1.20':['Homepage heeft compacte navigatieknoppen.','Gatewaystatus en de melding over tijdelijk ontbrekende nodegegevens staan samen zonder overlap.','De aparte instelling voor houtkachelmeldingen is uit het scherm gehaald.'],
     '0.1.19':['Rolluikpagina kan de Connexoon rechtstreeks koppelen en gevonden rolluiken bedienen.','Verbindingsgegevens zijn alleen voor de beheerder zichtbaar; het token wordt na opslaan niet teruggestuurd.'],

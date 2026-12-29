@@ -15,15 +15,15 @@ The table occupies the full 16 MiB flash range and keeps the current SPIFFS file
 
 ## Build setting
 
-For the generic ESP32-S3 board, select **Flash Size: 16MB** and **Partition Scheme: Custom** in Arduino IDE. The ESP32 Arduino build uses this `partitions.csv` from the sketch folder. The default board option checks a smaller application limit even when the sketch supplies its own partition table.
+For this gateway's ESP32-S3 board, select **Flash Size: 16MB**, **PSRAM: OPI PSRAM**, and **Partition Scheme: Custom** in Arduino IDE. The ESP32 Arduino build uses this `partitions.csv` from the sketch folder. The default board option checks a smaller application limit even when the sketch supplies its own partition table. Connexoon device lists can exceed internal RAM, so PSRAM must be enabled.
 
 With Arduino CLI, set the exact application limit of the included partition table. Replace `<esp32-core>` with the installed Arduino ESP32 3.3.10 core directory and run from the Hermesh project root:
 
 ```text
-arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M --build-property upload.maximum_size=3145728 --libraries Hermesh_v0.1.1_Arduino_Project --library <esp32-core>/libraries/BLE Hermesh_v0.1.1_Arduino_Project/BasicGateway
+arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi --build-property upload.maximum_size=3145728 --libraries Hermesh_v0.1.1_Arduino_Project --library <esp32-core>/libraries/BLE --library <esp32-core>/libraries/ESPmDNS Hermesh_v0.1.1_Arduino_Project/BasicGateway
 ```
 
-The explicit BLE library path selects the library supplied by the ESP32 core when a separate BLE library is installed in the sketchbook.
+The explicit BLE and ESPmDNS library paths select the libraries supplied by the ESP32 core when separate libraries are installed in the sketchbook.
 
 The OTA uploader accepts an ESP32 application `.bin`, writes it to the inactive slot, checks it with the ESP32 update API, then reboots. OTA boot validation is confirmed after LittleFS, the RFM95, the node registry, and HTTPS start; a failure during those checks asks the ESP32 bootloader to roll back to the previous slot.
 

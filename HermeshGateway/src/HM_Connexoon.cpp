@@ -3,29 +3,56 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <esp_http_client.h>
+#include <esp_heap_caps.h>
 #include <ctype.h>
+#include <string.h>
 
 namespace {
 constexpr char CONFIG_PATH[]="/hm_connexoon.cfg";
 constexpr char TEMP_PATH[]="/hm_connexoon.tmp";
 constexpr char API_PATH[]="/enduser-mobile-web/1/enduserAPI";
-constexpr size_t MAX_RESPONSE=192*1024;
+constexpr size_t MAX_DEVICE_RESPONSE=2*1024*1024;
+constexpr size_t MAX_COMMAND_RESPONSE=32*1024;
 constexpr uint32_t REFRESH_MS=15000;
 
 struct HttpBody {
-  String* text;
+  explicit HttpBody(size_t maximum):limit(maximum) {}
+  HttpBody(const HttpBody&)=delete;
+  HttpBody& operator=(const HttpBody&)=delete;
+  ~HttpBody() { heap_caps_free(text); }
+
+  bool append(const char* bytes,size_t count) {
+    if(count>limit-length) { overflow=true; return false; }
+    const size_t needed=length+count+1;
+    if(needed>capacity) {
+      size_t next=capacity?capacity:8192;
+      while(next<needed && next<limit+1) next*=2;
+      if(next>limit+1) next=limit+1;
+      const uint32_t caps=psramFound() ? MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
+      char* grown=static_cast<char*>(heap_caps_realloc(text,next,caps));
+      if(!grown) { noMemory=true; return false; }
+      text=grown;
+      capacity=next;
+    }
+    memcpy(text+length,bytes,count);
+    length+=count;
+    text[length]='\0';
+    return true;
+  }
+
+  char* text=nullptr;
+  size_t length=0;
+  size_t capacity=0;
+  const size_t limit;
   bool overflow=false;
+  bool noMemory=false;
 };
 
 esp_err_t onHttpEvent(esp_http_client_event_t* event) {
   if(event->event_id!=HTTP_EVENT_ON_DATA || event->data_len<=0) return ESP_OK;
   HttpBody* sink=static_cast<HttpBody*>(event->user_data);
-  if(!sink || (size_t)event->data_len>MAX_RESPONSE-sink->text->length() ||
-     !sink->text->concat(static_cast<const char*>(event->data),(unsigned)event->data_len)) {
-    if(sink) sink->overflow=true;
-    return ESP_FAIL;
-  }
-  return ESP_OK;
+  return sink && sink->append(static_cast<const char*>(event->data),(size_t)event->data_len)
+    ? ESP_OK : ESP_FAIL;
 }
 
 bool validPin(const String& pin) {
@@ -49,19 +76,18 @@ bool validToken(const String& token) {
 
 bool request(const String& ip,const String& pin,const String& token,
              const char* path,const String* payload,
-             String& answer,String& error) {
+             HttpBody& answer,String& error) {
   if(WiFi.status()!=WL_CONNECTED) { error="Gateway heeft geen wifi"; return false; }
   String url=String("https://")+ip+":8443"+API_PATH+path;
   String commonName=pin+".local";
   String authorization=String("Bearer ")+token;
-  HttpBody sink{&answer};
   esp_http_client_config_t config={};
   config.url=url.c_str();
   config.cert_pem=HM_OVERKIZ_ROOT_CA;
   config.common_name=commonName.c_str();
   config.timeout_ms=7000;
   config.event_handler=onHttpEvent;
-  config.user_data=&sink;
+  config.user_data=&answer;
   esp_http_client_handle_t client=esp_http_client_init(&config);
   if(!client) { error="HTTPS-client kon niet starten"; return false; }
   esp_http_client_set_header(client,"Authorization",authorization.c_str());
@@ -75,7 +101,8 @@ bool request(const String& ip,const String& pin,const String& token,
   const esp_err_t result=esp_http_client_perform(client);
   const int status=esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
-  if(sink.overflow) { error="Somfy-antwoord te groot"; return false; }
+  if(answer.overflow) { error="Somfy-antwoord groter dan 2 MB"; return false; }
+  if(answer.noMemory) { error="Onvoldoende geheugen voor Somfy-antwoord"; return false; }
   if(result!=ESP_OK) { error=String("Connexoon HTTPS-fout ")+(int)result; return false; }
   if(status==401 || status==403) { error="Somfy-token geweigerd"; return false; }
   if(status<200 || status>=300) { error=String("Somfy API HTTP ")+status; return false; }
@@ -84,6 +111,7 @@ bool request(const String& ip,const String& pin,const String& token,
 }
 
 bool HMConnexoon::begin(fs::FS& filesystem) {
+  Serial.printf("Connexoon: PSRAM %u KB\n",(unsigned)(ESP.getPsramSize()/1024));
   _fs=&filesystem;
   _lock=xSemaphoreCreateMutex();
   _commands=xQueueCreate(12,sizeof(Command));
@@ -267,7 +295,7 @@ void HMConnexoon::run() {
 }
 
 bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& count,String& error) {
-  String body;
+  HttpBody body(MAX_DEVICE_RESPONSE);
   if(!request(config.ip,config.pin,config.token,"/setup/devices",nullptr,body,error)) return false;
   JsonDocument filter;
   JsonObject item=filter.to<JsonArray>().add<JsonObject>();
@@ -279,7 +307,7 @@ bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& coun
   item["states"][0]["name"]=true;
   item["states"][0]["value"]=true;
   JsonDocument document;
-  DeserializationError parse=deserializeJson(document,body,DeserializationOption::Filter(filter));
+  DeserializationError parse=deserializeJson(document,body.text,body.length,DeserializationOption::Filter(filter));
   if(parse || !document.is<JsonArray>()) { error="Ongeldig Somfy-apparatenoverzicht"; return false; }
   for(JsonObjectConst device : document.as<JsonArrayConst>()) {
     String ui=device["definition"]["uiClass"] | "";
@@ -320,7 +348,8 @@ bool HMConnexoon::execute(const Config& config,const Command& command,String& er
   JsonObject instruction=action["commands"].to<JsonArray>().add<JsonObject>();
   instruction["name"]=command.name;
   if(command.position>=0) instruction["parameters"].to<JsonArray>().add(command.position);
-  String payload,answer;
+  String payload;
+  HttpBody answer(MAX_COMMAND_RESPONSE);
   serializeJson(document,payload);
   return request(config.ip,config.pin,config.token,"/exec/apply",&payload,answer,error);
 }

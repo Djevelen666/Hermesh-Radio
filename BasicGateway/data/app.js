@@ -501,6 +501,7 @@ function updatePulseWindow(node,index,start) {
 }
 function route() {
   const nodes = location.hash === '#nodes';
+  const shuttersPage = location.hash === '#shutters';
   const settingsPage = location.hash === '#settings';
   const systemPage = location.hash === '#system';
   const managePage = location.hash === '#manage';
@@ -510,8 +511,9 @@ function route() {
   const groupsPage = location.hash === '#groups';
   const management = automationPage?'automation':groupsPage?'groups':'';
   const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
-  $('home-view').hidden = nodes || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
+  $('home-view').hidden = nodes || shuttersPage || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
   $('nodes-view').hidden = !nodes;
+  $('shutters-view').hidden = !shuttersPage;
   $('settings-view').hidden = !settingsPage;
   $('system-view').hidden = !systemPage;
   $('manage-view').hidden = !managePage;
@@ -536,6 +538,9 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+$('shutters-detect').addEventListener('click',()=>{
+  $('shutters-detect-status').textContent='Dit is een voorbeeld. Detectie wordt beschikbaar zodra de Connexoon-koppeling is ingericht.';
+});
 function clock() {
   const now = new Date();
   $('clock').textContent = now.toLocaleTimeString('nl-NL');

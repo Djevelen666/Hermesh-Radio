@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link rel="stylesheet" href="/style.css?v=0.1.18">
+  <link rel="stylesheet" href="/style.css?v=0.1.18-rolluiken-voorbeeld">
 </head>
 <body>
   <header>
@@ -30,11 +30,46 @@
           <a href="#groups" title="Groepen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Groepen</a>
           <a href="#nodes" title="Gekoppelde nodes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4M5 16v-2l7-2 7 2v2"/></svg>Nodes</a>
           <a href="#automation" title="Automatiseringen en thermostaten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-7z"/></svg>Automatisering</a>
+          <a href="#shutters" title="Rolluiken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 12h16M4 16h16"/></svg>Rolluiken</a>
         </nav>
       </div>
       <small id="dashboard-save-status" role="status"></small>
       <div id="dashboard" class="dashboard-grid"></div>
       <p id="dashboard-hint">Markeer IO’s met de ster op de nodepagina om ze hier te tonen.</p>
+    </div>
+    <div id="shutters-view" hidden>
+      <nav><a href="#home">← Hoofdpagina</a></nav>
+      <section class="panel shutters-intro">
+        <div class="shutters-head">
+          <div>
+            <span class="shutters-preview-label">Voorbeeldweergave</span>
+            <h2>Rolluiken</h2>
+            <p>Connexoon io Link · nog niet gekoppeld</p>
+          </div>
+          <button type="button" id="shutters-detect" aria-describedby="shutters-detect-status">Detecteer rolluiken</button>
+        </div>
+        <small id="shutters-detect-status" role="status">Na de Connexoon-koppeling kan Hermesh de rolluiken ophalen. Er zijn nu geen apparaten gedetecteerd.</small>
+      </section>
+      <section class="panel">
+        <div class="shutters-section-head"><h2>Voorbeeld van de bediening</h2><small>Geen echte standen of opdrachten</small></div>
+        <div class="shutters-grid">
+          <article class="shutter-card">
+            <div class="shutter-card-head"><div><small>Connexoon io</small><h3>Rolluik 1</h3></div><button type="button" class="shutter-star" aria-label="Rolluik 1 als favoriet markeren" disabled>☆</button></div>
+            <div class="shutter-position"><strong>70%</strong><span>Voorbeeldstand</span></div>
+            <div class="shutter-level" aria-hidden="true"><span style="width:70%"></span></div>
+            <input class="shutter-range" type="range" min="0" max="100" value="70" aria-label="Voorbeeldpositie rolluik 1" disabled>
+            <div class="shutter-actions" role="group" aria-label="Voorbeeldbediening rolluik 1"><button type="button" disabled>↑ Open</button><button type="button" disabled>■ Stop</button><button type="button" disabled>↓ Sluit</button></div>
+          </article>
+          <article class="shutter-card">
+            <div class="shutter-card-head"><div><small>Connexoon io</small><h3>Rolluik 2</h3></div><button type="button" class="shutter-star" aria-label="Rolluik 2 als favoriet markeren" disabled>☆</button></div>
+            <div class="shutter-position"><strong>0%</strong><span>Voorbeeldstand</span></div>
+            <div class="shutter-level" aria-hidden="true"><span style="width:0%"></span></div>
+            <input class="shutter-range" type="range" min="0" max="100" value="0" aria-label="Voorbeeldpositie rolluik 2" disabled>
+            <div class="shutter-actions" role="group" aria-label="Voorbeeldbediening rolluik 2"><button type="button" disabled>↑ Open</button><button type="button" disabled>■ Stop</button><button type="button" disabled>↓ Sluit</button></div>
+          </article>
+        </div>
+      </section>
+      <section class="panel shutters-next"><h2>Na het koppelen</h2><p>Hermesh toont de tien rolluiken op deze pagina zodra ze in de Connexoon zijn gevonden. Je kunt hun namen aanpassen, favorieten kiezen en meerdere rolluiken samen bedienen.</p></section>
     </div>
     <div id="automation-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
@@ -216,6 +251,6 @@
     </div>
   </main>
   <script src="/qrcode.js?v=2.0.4"></script>
-  <script src="/app.js?v=0.1.18"></script>
+  <script src="/app.js?v=0.1.18-rolluiken-voorbeeld"></script>
 </body>
 </html>

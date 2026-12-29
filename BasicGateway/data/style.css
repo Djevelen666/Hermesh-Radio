@@ -423,7 +423,7 @@ button.output-switch{display:inline-flex;align-items:center;justify-content:cent
 @media(max-width:700px){
   .connection-area{width:112px}
 }
-.dashboard-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.dashboard-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
 .dashboard-nav a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 14px;
   background:var(--hm-subtle);border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);
   color:inherit;text-decoration:none;font-weight:600}
@@ -432,13 +432,35 @@ button.output-switch{display:inline-flex;align-items:center;justify-content:cent
 @media(min-width:701px){.dashboard-nav{margin-left:auto}}
 @media(max-width:700px){
   .dashboard-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
-  .dashboard-nav{grid-column:1 / -1;grid-row:2}
+  .dashboard-nav{grid-column:1 / -1;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr))}
   #edit-dashboard{grid-column:2;grid-row:1}
 }
 @media(max-width:520px){
   .dashboard-nav{gap:5px}
   .dashboard-nav a{flex-direction:column;gap:3px;padding:7px 2px;font-size:clamp(.65rem,3vw,.85rem)}
 }
+.shutters-head,.shutters-section-head,.shutter-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.shutters-head{flex-wrap:wrap}.shutters-head h2{margin:5px 0 2px;font-size:1.45rem}
+.shutters-head p{margin:0 0 8px}.shutters-head button{min-height:44px}
+.shutters-preview-label{display:inline-block;padding:4px 9px;border:1px solid var(--hm-accent);border-radius:99px;color:var(--hm-accent);font-size:.76rem;font-weight:700}
+#shutters-detect-status{display:block;color:var(--hm-muted)}
+.shutters-section-head{align-items:baseline;flex-wrap:wrap;margin-bottom:12px}.shutters-section-head h2{margin:0}
+.shutters-section-head small{color:var(--hm-muted)}
+.shutters-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.shutter-card{min-width:0;padding:16px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);background:var(--hm-card)}
+.shutter-card-head{align-items:flex-start}.shutter-card-head small{color:var(--hm-muted)}
+.shutter-card h3{margin:4px 0 0;font-size:1.05rem;overflow-wrap:anywhere}
+.shutter-star{min-width:40px;min-height:40px;padding:0;background:transparent;color:#fbbf24;font-size:1.7rem}
+.shutter-star:disabled{opacity:.55}.shutter-position{display:flex;align-items:baseline;gap:9px;margin:18px 0 10px}
+.shutter-position strong{font-size:2rem;font-variant-numeric:tabular-nums;line-height:1}.shutter-position span{color:var(--hm-muted);font-size:.84rem}
+.shutter-level{height:8px;overflow:hidden;border-radius:99px;background:var(--hm-subtle)}
+.shutter-level span{display:block;height:100%;border-radius:inherit;background:var(--hm-accent)}
+.shutter-range{width:100%;margin:12px 0 18px;accent-color:var(--hm-accent)}
+.shutter-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.shutter-actions button{min-width:0;min-height:44px;padding:7px 3px;white-space:nowrap;font-size:clamp(.76rem,2.4vw,.9rem)}
+.shutter-actions button:disabled{opacity:.65}.shutters-next p{margin-bottom:0}
+@media(max-width:700px){.shutters-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.shutters-head button{width:100%}.shutter-card{padding:12px}}
 .thermostat-dial{position:relative;width:min(100%,290px);aspect-ratio:1;margin:12px auto 4px;
   border-radius:50%;touch-action:none;user-select:none;cursor:grab;outline-offset:3px}
 .thermostat-dial:active{cursor:grabbing}

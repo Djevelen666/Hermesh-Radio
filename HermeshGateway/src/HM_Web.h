@@ -13,7 +13,7 @@
 #else
 #define HERMESH_GATEWAY_VERSION "0.1.25"
 #endif
-#define HERMESH_WEB_VERSION "0.1.34"
+#define HERMESH_WEB_VERSION "0.1.35"
 class HMWeb {
 public:
   bool begin(HMGateway& gateway,fs::FS& filesystem,bool radioReady=true,HMUpdateManager* updates=nullptr);

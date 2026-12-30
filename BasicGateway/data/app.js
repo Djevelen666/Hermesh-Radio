@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.34';
+const WEB_UI_VERSION = '0.1.35';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -11,8 +11,9 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const bit = (mask, i) => !!(mask & (1 << i));
 let refreshing = false, acting = false, failures = 0, noticeTimer, nodesFresh = false;
 let gatewayFeedbackTimer;
-const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0};
+const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0,buttonTransparency:0,showShutters:true,showCamera:true};
 const appearanceKey='hermeshDeviceAppearanceV1';
+const backgroundImageKey='hermeshDeviceBackgroundImageV1';
 const dashboardKey='hermeshDeviceDashboardV1';
 const navOrderKey='hermeshDeviceNavOrderV1';
 const installationKey='hermeshInstallationId';
@@ -225,7 +226,7 @@ function writePreference(key,value) {
 }
 function clearInstallationPreferences() {
   try {
-    for(const key of [appearanceKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,
+    for(const key of [appearanceKey,backgroundImageKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,
       'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
   } catch(_) {}
 }
@@ -237,15 +238,23 @@ function setAppearance(s) {
   const d=document.documentElement.dataset;
   d.theme=s.theme; d.accent=s.accent; d.density=s.density; d.corners=s.corners; d.cardStyle=s.cardStyle;
   d.background=s.background||'solid';
-  const transparency=Math.max(0,Math.min(60,Number(s.transparency)||0));
+  const transparency=Math.max(0,Math.min(90,Number(s.transparency)||0));
+  const buttonTransparency=Math.max(0,Math.min(80,Number(s.buttonTransparency)||0));
   document.documentElement.style.setProperty('--hm-card-opacity',(100-transparency)+'%');
+  document.documentElement.style.setProperty('--hm-button-opacity',(100-buttonTransparency)+'%');
+  document.documentElement.style.setProperty('--hm-background-image',s.background==='photo'?(localStorage.getItem(backgroundImageKey)||'none'):'none');
   $('transparency-value').textContent=transparency+'%';
+  $('button-transparency-value').textContent=buttonTransparency+'%';
   $('setting-transparency').setAttribute('aria-valuetext',transparency+' procent');
+  $('setting-button-transparency').setAttribute('aria-valuetext',buttonTransparency+' procent');
+  $('photo-controls').hidden=s.background!=='photo';
 }
 function appearanceValues() {
   return {theme:$('setting-theme').value,accent:$('setting-accent').value,density:$('setting-density').value,
     corners:$('setting-corners').value,cardStyle:$('setting-cards').value,
-    background:$('setting-background').value,transparency:Number($('setting-transparency').value)};
+    background:$('setting-background').value,transparency:Number($('setting-transparency').value),
+    buttonTransparency:Number($('setting-button-transparency').value),
+    showShutters:$('setting-show-shutters').checked,showCamera:$('setting-show-camera').checked};
 }
 function displayPreferences(values) {
   return {
@@ -257,6 +266,7 @@ function applyDisplaySettings() {
   settings={...gatewaySettings,...displayPreferences(deviceAppearance || gatewaySettings)};
   $('gateway-home').textContent=settings.gatewayName;
   setAppearance(settings);
+  updateNavVisibility();
   syncInlineSelects();
   renderDashboard(lastNodes);
   if(thermostatData) renderThermostatList();
@@ -271,6 +281,9 @@ function syncAppearanceFields(values) {
   $('setting-cards').value=values.cardStyle;
   $('setting-background').value=values.background;
   $('setting-transparency').value=values.transparency;
+  $('setting-button-transparency').value=values.buttonTransparency??0;
+  $('setting-show-shutters').checked=values.showShutters!==false;
+  $('setting-show-camera').checked=values.showCamera!==false;
 }
 function applyGatewaySettings(s,syncName=false) {
   if(s.installationId) {
@@ -299,6 +312,42 @@ function saveDeviceAppearance() {
   applyDisplaySettings();
   $('appearance-save-status').textContent=saved?'Opgeslagen op dit toestel.':'Dit toestel kan het uiterlijk niet opslaan.';
 }
+function saveBackgroundImage(dataUrl) {
+  if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(dataUrl) || dataUrl.length>1800000) {
+    $('photo-status').textContent='Foto kon niet worden verwerkt.'; return;
+  }
+  try {
+    localStorage.setItem(backgroundImageKey,`url("${dataUrl}")`);
+    $('setting-background').value='photo';
+    saveDeviceAppearance();
+    $('photo-status').textContent='Foto opgeslagen op dit toestel.';
+  } catch(_) { $('photo-status').textContent='Te weinig opslagruimte voor deze foto.'; }
+}
+window.hermeshSetBackgroundImage=saveBackgroundImage;
+async function resizeBackgroundImage(file) {
+  if(!file || !file.type.startsWith('image/')) return;
+  const image=new Image(),url=URL.createObjectURL(file);
+  try {
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});
+    const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    saveBackgroundImage(canvas.toDataURL('image/jpeg',0.75));
+  } catch(_) { $('photo-status').textContent='Foto openen mislukt.'; }
+  finally { URL.revokeObjectURL(url); }
+}
+$('setting-photo-choose').addEventListener('click',()=>{
+  if(androidAppVersion && Number(androidAppVersion.split('.').pop())>=24) location.href='hermesh://choose-background';
+  else $('setting-photo-file').click();
+});
+$('setting-photo-file').addEventListener('change',event=>{resizeBackgroundImage(event.target.files[0]);event.target.value='';});
+$('setting-photo-remove').addEventListener('click',()=>{
+  localStorage.removeItem(backgroundImageKey);
+  $('setting-background').value='solid'; saveDeviceAppearance();
+  $('photo-status').textContent='Foto verwijderd.';
+});
 async function loadSettings() {
   try { applyGatewaySettings(await request('/api/settings'), !$('gateway-settings').dataset.dirty); }
   catch(error) { notice('Instellingen konden niet worden geladen.',true); }
@@ -771,6 +820,13 @@ route();
 const dashboardNav=document.querySelector('.dashboard-nav');
 let navPress=null,navSuppressUntil=0;
 function navItems() { return Array.from(dashboardNav.querySelectorAll('a[data-nav]')); }
+function updateNavVisibility() {
+  for(const item of navItems()) {
+    if(item.dataset.nav==='shutters') item.hidden=settings.showShutters===false;
+    if(item.dataset.nav==='camera') item.hidden=settings.showCamera===false;
+  }
+  dashboardNav.style.setProperty('--nav-count',navItems().filter(item=>!item.hidden).length);
+}
 function restoreNavOrder() {
   const saved=readPreference(navOrderKey);
   if(Array.isArray(saved)) {
@@ -778,10 +834,10 @@ function restoreNavOrder() {
     const ordered=[...saved.filter(id=>items.has(id)),...items.keys()].filter((id,index,list)=>list.indexOf(id)===index);
     for(const id of ordered) dashboardNav.append(items.get(id));
   }
-  dashboardNav.style.setProperty('--nav-count',navItems().length);
+  updateNavVisibility();
 }
 function beginNavPress(item,id,x,y) {
-  if(navPress || navItems().length<2) return;
+  if(navPress || navItems().filter(item=>!item.hidden).length<2) return;
   const press={item,id,x,y,active:false,moving:false,order:navItems().map(a=>a.dataset.nav)};
   navPress=press;
   press.timer=setTimeout(()=>{
@@ -799,7 +855,7 @@ function moveNavPress(id,x,y,event) {
   if(event?.cancelable) event.preventDefault();
   if(distance<=8 && !p.moving) return;
   p.moving=true;p.item.classList.add('dragging');
-  const before=navItems().filter(item=>item!==p.item).find(item=>{
+  const before=navItems().filter(item=>item!==p.item&&!item.hidden).find(item=>{
     const rect=item.getBoundingClientRect();
     return x<rect.left+rect.width/2;
   });
@@ -1505,6 +1561,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.35':['Weergave bevat nieuwe achtergrond- en transparantieopties, plus dashboardknoppen per toestel.','De I²C-kaart sluit aan op de input- en outputkaarten.','De gatewaynaam staat bij Systeem en logs.'],
     '0.1.34':['App-updates staan bij Systeem en logs → Updates.','App delen heeft twee gelijke knoppen, een bevestiging bij kopiëren en een QR-kaart die sluit bij aanraken.','Afmelden en installatie verwijderen staan samen in één beheerkaart.'],
     '0.1.33':['De APK-downloadlink is ook als scanbare QR-code te tonen.'],
     '0.1.32':['Beheer kan de nieuwste appversie controleren. Een nieuwere APK verschijnt ook als melding op het dashboard.'],
@@ -1528,6 +1585,7 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.24':['App-updates starten direct als download op het toestel.','Een foto uit de galerij kan als achtergrond worden gekozen.'],
     '0.1.23':['De app kan het openbare versiebestand ophalen voor een melding over een nieuwe APK.'],
     '0.1.22':['De APK-download vanuit Beheer opent de systeembrowser op Android.'],
     '0.1.21':['De QR-scanner draait mee met een rechtop gehouden telefoon.','Na scannen controleert de app direct het gatewayadres uit de QR-code.'],
@@ -2458,7 +2516,7 @@ document.addEventListener('input', e=>{
   const io=e.target.closest('.io-fields');
   if(e.target.matches('.io-name')) return;
   if(io) updateIoEditor(io);
-  if(e.target===$('setting-transparency')) setAppearance(appearanceValues());
+  if(e.target===$('setting-transparency') || e.target===$('setting-button-transparency')) setAppearance(appearanceValues());
   if(group && !e.target.matches('select, input[type=checkbox]')) queueSave(group);
 });
 document.addEventListener('change', e=>{
@@ -3256,6 +3314,41 @@ document.addEventListener('keydown',e=>{
   if(!(e.key in values)) return;
   e.preventDefault(); cancelThermostatStep(id); commitDial(id,values[e.key]);
 });
+const signalGame=$('signal-game'), signalCells=[];
+let signalScore=0,signalTarget=-1,signalEnd=0,signalTimer=0,gearTaps=0,lastGearTap=0;
+for(let i=0;i<9;i++) {
+  const cell=document.createElement('button');cell.type='button';cell.setAttribute('aria-label','Signaal '+(i+1));
+  cell.addEventListener('click',()=>{
+    if(Date.now()>=signalEnd || i!==signalTarget) return;
+    signalScore++;$('signal-game-score').textContent=signalScore;
+    signalTarget=(signalTarget+1+Math.floor(Math.random()*8))%9;
+    signalCells.forEach((c,n)=>c.classList.toggle('active',n===signalTarget));
+  });
+  $('signal-game-grid').append(cell);signalCells.push(cell);
+}
+function stopSignalGame() {
+  clearInterval(signalTimer);signalTimer=0;signalTarget=-1;
+  signalCells.forEach(cell=>cell.classList.remove('active'));
+  if(signalScore>Number(localStorage.getItem('hermeshSignalBest')||0)) localStorage.setItem('hermeshSignalBest',String(signalScore));
+  $('signal-game-best').textContent=localStorage.getItem('hermeshSignalBest')||'0';
+}
+function startSignalGame() {
+  stopSignalGame();signalScore=0;signalEnd=Date.now()+20000;
+  $('signal-game-score').textContent='0';$('signal-game-time').textContent='20';
+  signalTarget=Math.floor(Math.random()*9);signalCells[signalTarget].classList.add('active');
+  signalTimer=setInterval(()=>{
+    const remaining=Math.max(0,Math.ceil((signalEnd-Date.now())/1000));
+    $('signal-game-time').textContent=remaining;
+    if(remaining===0) stopSignalGame();
+  },200);
+}
+document.querySelector('.settings-link').addEventListener('click',event=>{
+  const now=Date.now();gearTaps=now-lastGearTap<1400?gearTaps+1:1;lastGearTap=now;
+  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();startSignalGame();}
+});
+$('signal-game-start').addEventListener('click',startSignalGame);
+$('signal-game-close').addEventListener('click',()=>signalGame.close());
+signalGame.addEventListener('close',stopSignalGame);
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='thermostat-form') return;
   e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);

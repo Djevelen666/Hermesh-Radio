@@ -253,7 +253,7 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 }
 
 /* Achtergrond en transparantie */
-:root{--hm-bg-base:#101820;--hm-card-opacity:100%}
+:root{--hm-bg-base:#101820;--hm-card-opacity:100%;--hm-button-opacity:100%;--hm-background-image:none}
 :root[data-theme=light]{--hm-bg-base:#eaf0f6;background-color:var(--hm-bg-base);color:#172334}
 @media(prefers-color-scheme:light){:root[data-theme=system]{--hm-bg-base:#eaf0f6;background-color:var(--hm-bg-base);color:#172334}}
 :root[data-background=gradient]{
@@ -261,10 +261,13 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
   background-attachment:fixed
 }
 :root[data-background=glow]{
-  background-image:radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--hm-accent) 28%,transparent),transparent 48%),
-    radial-gradient(ellipse at 90% 75%,color-mix(in srgb,#14b8a6 20%,transparent),transparent 50%);
+  background-image:radial-gradient(circle 150px at 15% 13%,color-mix(in srgb,var(--hm-accent) 48%,transparent),transparent 95%),
+    radial-gradient(circle 220px at 88% 55%,color-mix(in srgb,#14b8a6 32%,transparent),transparent 95%);
   background-color:var(--hm-bg-base);background-attachment:fixed
 }
+:root[data-background=aurora]{background-image:linear-gradient(125deg,transparent 15%,color-mix(in srgb,#20dccb 28%,transparent) 35%,transparent 55%,color-mix(in srgb,var(--hm-accent) 30%,transparent) 75%,transparent 95%);background-size:180% 180%;background-attachment:fixed}
+:root[data-background=stars]{background-image:radial-gradient(circle,#fff 1px,transparent 2px),radial-gradient(circle,color-mix(in srgb,var(--hm-accent) 70%,#fff) 1px,transparent 2px),radial-gradient(ellipse at 70% 20%,color-mix(in srgb,var(--hm-accent) 16%,transparent),transparent 60%);background-size:97px 113px,137px 131px,100% 100%;background-position:0 0,38px 67px,0 0;background-attachment:fixed}
+:root[data-background=photo]{background-image:linear-gradient(color-mix(in srgb,var(--hm-bg-base) 25%,transparent),color-mix(in srgb,var(--hm-bg-base) 35%,transparent)),var(--hm-background-image);background-size:cover;background-position:center;background-attachment:fixed}
 :root[data-background=grid]{
   background-image:linear-gradient(color-mix(in srgb,var(--hm-accent) 15%,transparent) 1px,transparent 1px),
     linear-gradient(90deg,color-mix(in srgb,var(--hm-accent) 15%,transparent) 1px,transparent 1px);
@@ -279,7 +282,25 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 .transparency-setting{display:grid!important;gap:6px;margin-top:14px}
 .transparency-setting span{display:flex;justify-content:space-between}
 .transparency-setting output{color:var(--hm-accent);font-variant-numeric:tabular-nums}
-#settings-form #setting-transparency{width:100%;padding:0;border:0;background:transparent;accent-color:var(--hm-accent)}
+#settings-form #setting-transparency,#settings-form #setting-button-transparency{width:100%;padding:0;border:0;background:transparent;accent-color:var(--hm-accent)}
+.appearance-nav-options{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+#settings-form .appearance-nav-options label{display:flex;gap:8px;align-items:center}
+.photo-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.photo-controls[hidden]{display:none}
+.photo-controls small{width:100%}
+:root[data-theme][data-card-style=glass] .panel,:root[data-theme][data-card-style=glass] .node-card,:root[data-theme][data-card-style=glass] .favorite-card{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 24%,transparent)}
+:root[data-theme][data-card-style=holo] .panel,:root[data-theme][data-card-style=holo] .node-card,:root[data-theme][data-card-style=holo] .favorite-card{border-color:color-mix(in srgb,var(--hm-accent) 65%,#74ffe5);box-shadow:0 0 16px color-mix(in srgb,var(--hm-accent) 18%,transparent),inset 0 0 12px color-mix(in srgb,var(--hm-accent) 7%,transparent)}
+:root[data-theme] button:not(.danger):not(.star):not([aria-pressed]),:root[data-theme] .dashboard-nav a,:root[data-theme] .button-link{background:color-mix(in srgb,var(--hm-button) var(--hm-button-opacity),transparent)}
+#gateway-settings label{display:grid;gap:6px;max-width:380px}
+#gateway-settings input{font:inherit;padding:8px;min-height:44px;width:100%;box-sizing:border-box}
+.signal-game{width:min(92vw,400px);background:var(--hm-panel);color:var(--hm-input-text,#fff);border:1px solid var(--hm-accent);border-radius:var(--hm-radius);box-shadow:0 0 32px color-mix(in srgb,var(--hm-accent) 35%,transparent)}
+.signal-game::backdrop{background:#000b}
+.signal-game-head,.signal-game-stats{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.signal-game-head h2{margin:0}
+.signal-game-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.signal-game-grid button{aspect-ratio:1;border:1px solid var(--hm-border);border-radius:20%;font-size:2rem}
+.signal-game-grid button.active{background:var(--hm-accent)!important;color:#00141b;box-shadow:0 0 22px var(--hm-accent)}
+.dashboard-nav a[hidden]{display:none}
 
 /* Dashboard en systeemnavigatie */
 body>header{position:sticky;top:0;z-index:20;padding-top:max(10px,env(safe-area-inset-top))}
@@ -629,8 +650,10 @@ body>header>div:first-child{min-width:0}
 .thermostat-error{color:#e45d64}
 .i2c-scan{display:grid;justify-items:start;gap:4px;margin-top:8px}
 .i2c-scan button{margin-left:0}
-.i2c-box{border:1px solid var(--hm-border);padding:14px;min-width:0}
-.i2c-box > summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+.i2c-box{border:1px solid var(--hm-border);padding:0;min-width:0}
+.i2c-box > summary{cursor:pointer;min-height:44px;padding:10px;font-weight:700}
+.i2c-box[open] > summary{border-bottom:1px solid var(--hm-border)}
+.i2c-box > :not(summary){margin-left:10px;margin-right:10px}
 .i2c-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .i2c-controls button,.i2c-box .i2c-scan button{margin:0}
 .i2c-box .aht-config{margin-top:8px;border-top:1px solid var(--hm-border);border-bottom:0}

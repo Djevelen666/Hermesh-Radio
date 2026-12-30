@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.34">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.35">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.34&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.35&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -160,15 +160,11 @@
     </div>
     <div id="settings-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
-      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings" aria-current="page">Algemeen</a><a href="#system">Systeem en logs</a><a href="#manage">Beheer</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings" aria-current="page">Weergave</a><a href="#system">Systeem en logs</a><a href="#manage">Beheer</a></nav>
       <section class="panel">
-        <h2>Instellingen</h2>
+        <h2>Weergave</h2>
         <form id="settings-form">
-          <fieldset id="gateway-settings" data-autosave="gateway"><legend>Gateway</legend>
-            <label>Gatewaynaam <input id="setting-name" maxlength="32" required></label>
-            <small class="save-status" role="status"></small>
-          </fieldset>
-          <fieldset id="device-appearance"><legend>Uiterlijk op dit toestel</legend>
+          <fieldset id="device-appearance"><legend>Op dit toestel</legend>
             <p>Indeling, favorieten en uiterlijk worden apart bewaard voor deze app of browser.</p>
             <div class="appearance-fields">
               <label>Thema <select id="setting-theme"><option value="dark">Donker</option><option value="light">Licht</option><option value="system">Systeem</option></select></label>
@@ -182,12 +178,26 @@
               </select></label>
               <label>Afstand <select id="setting-density"><option value="comfortable">Ruim</option><option value="compact">Compact</option></select></label>
               <label>Hoekvorm <select id="setting-corners"><option value="soft">Zacht</option><option value="round">Rond</option><option value="square">Hoekig</option></select></label>
-              <label>Kaartstijl <select id="setting-cards"><option value="filled">Gevuld</option><option value="outline">Omlijnd</option></select></label>
-              <label>Achtergrond <select id="setting-background"><option value="solid">Effen</option><option value="gradient">Verloop</option><option value="glow">Gloed</option><option value="grid">Raster</option></select></label>
+              <label>Kaartstijl <select id="setting-cards"><option value="filled">Gevuld</option><option value="outline">Omlijnd</option><option value="glass">Matglas</option><option value="holo">Holografisch</option></select></label>
+              <label>Achtergrond <select id="setting-background"><option value="solid">Effen</option><option value="gradient">Kleurverloop</option><option value="glow">Lichtvlekken</option><option value="grid">Techraster</option><option value="aurora">Aurora</option><option value="stars">Sterrenveld</option><option value="photo">Eigen foto</option></select></label>
+            </div>
+            <div class="appearance-nav-options">
+              <label><input id="setting-show-shutters" type="checkbox" checked> Rolluiken op dashboard</label>
+              <label><input id="setting-show-camera" type="checkbox" checked> Camera op dashboard</label>
+            </div>
+            <div id="photo-controls" class="photo-controls" hidden>
+              <button type="button" id="setting-photo-choose">Foto kiezen</button>
+              <button type="button" id="setting-photo-remove">Foto verwijderen</button>
+              <input id="setting-photo-file" type="file" accept="image/*" hidden>
+              <small id="photo-status" role="status">De foto blijft op dit toestel.</small>
             </div>
             <label class="transparency-setting" for="setting-transparency">
               <span>Kaarttransparantie <output id="transparency-value" for="setting-transparency">0%</output></span>
-              <input id="setting-transparency" type="range" min="0" max="60" step="5" value="0">
+              <input id="setting-transparency" type="range" min="0" max="90" step="5" value="0">
+            </label>
+            <label class="transparency-setting" for="setting-button-transparency">
+              <span>Knoptransparantie <output id="button-transparency-value" for="setting-button-transparency">0%</output></span>
+              <input id="setting-button-transparency" type="range" min="0" max="80" step="5" value="0">
             </label>
             <div class="appearance-preview"><small>Voorbeeld</small><strong>Klimaat</strong><span>19,7 °C · 66,7%</span></div>
             <button type="button" id="reset-appearance">Uiterlijk herstellen</button>
@@ -199,7 +209,14 @@
     </div>
     <div id="system-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
-      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen</a><a href="#system" aria-current="page">Systeem en logs</a><a href="#manage">Beheer</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Weergave</a><a href="#system" aria-current="page">Systeem en logs</a><a href="#manage">Beheer</a></nav>
+      <section class="panel">
+        <h2>Gateway</h2>
+        <div id="gateway-settings" data-autosave="gateway">
+          <label>Gatewaynaam <input id="setting-name" maxlength="32" required></label>
+          <small class="save-status" role="status"></small>
+        </div>
+      </section>
       <section class="panel">
         <h2>Systeemstatus</h2>
         <div class="grid">
@@ -226,7 +243,7 @@
     </div>
     <div id="manage-view" hidden>
       <nav><a href="#home">← Hoofdpagina</a></nav>
-      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen</a><a href="#system">Systeem en logs</a><a href="#manage" aria-current="page">Beheer</a></nav>
+      <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Weergave</a><a href="#system">Systeem en logs</a><a href="#manage" aria-current="page">Beheer</a></nav>
       <section id="access-panel" class="panel" hidden>
         <h2>Toegang per browser</h2>
         <p>Een uitnodiging is 15 minuten geldig en kan één keer worden gebruikt.</p>
@@ -271,7 +288,7 @@
     </div>
     <div id="updates-view" hidden>
       <nav><a href="#system">← Systeem en logs</a></nav>
-      <section class="panel"><h2>Updates</h2><p id="updates-access-note">Meld je aan als primaire beheerder om gatewayfirmware bij te werken.</p></section>
+      <p id="updates-access-note">Meld je aan als primaire beheerder om gatewayfirmware bij te werken.</p>
       <section id="remote-update-panel" class="panel" hidden>
         <h2>Nieuwe gatewayversie</h2>
         <p id="remote-update-state" role="status">Updategegevens laden…</p>
@@ -307,6 +324,13 @@
     <small>Tik om te sluiten</small>
   </dialog>
   <div id="copy-toast" role="status" aria-live="polite" hidden></div>
-  <script src="/app.js?v=0.1.34"></script>
+  <dialog id="signal-game" class="signal-game" aria-label="Signaaljacht">
+    <div class="signal-game-head"><h2>Signaaljacht</h2><button type="button" id="signal-game-close" aria-label="Sluiten">×</button></div>
+    <p>Raak het oplichtende signaal zo vaak mogelijk aan in 20 seconden.</p>
+    <div class="signal-game-stats"><span>Tijd <strong id="signal-game-time">20</strong>s</span><span>Score <strong id="signal-game-score">0</strong></span><span>Record <strong id="signal-game-best">0</strong></span></div>
+    <div id="signal-game-grid" class="signal-game-grid"></div>
+    <button type="button" id="signal-game-start">Opnieuw spelen</button>
+  </dialog>
+  <script src="/app.js?v=0.1.35"></script>
 </body>
 </html>

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.35">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.36">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.35&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.36&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -186,7 +186,7 @@
               <label><input id="setting-show-camera" type="checkbox" checked> Camera op dashboard</label>
             </div>
             <div id="photo-controls" class="photo-controls" hidden>
-              <button type="button" id="setting-photo-choose">Foto kiezen</button>
+              <a id="setting-photo-choose" class="button-link" href="hermesh://choose-background">Foto kiezen</a>
               <button type="button" id="setting-photo-remove">Foto verwijderen</button>
               <input id="setting-photo-file" type="file" accept="image/*" hidden>
               <small id="photo-status" role="status">De foto blijft op dit toestel.</small>
@@ -331,6 +331,6 @@
     <div id="signal-game-grid" class="signal-game-grid"></div>
     <button type="button" id="signal-game-start">Opnieuw spelen</button>
   </dialog>
-  <script src="/app.js?v=0.1.35"></script>
+  <script src="/app.js?v=0.1.36"></script>
 </body>
 </html>

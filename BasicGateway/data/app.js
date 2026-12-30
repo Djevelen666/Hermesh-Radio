@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.35';
+const WEB_UI_VERSION = '0.1.36';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -338,9 +338,9 @@ async function resizeBackgroundImage(file) {
   } catch(_) { $('photo-status').textContent='Foto openen mislukt.'; }
   finally { URL.revokeObjectURL(url); }
 }
-$('setting-photo-choose').addEventListener('click',()=>{
-  if(androidAppVersion && Number(androidAppVersion.split('.').pop())>=24) location.href='hermesh://choose-background';
-  else $('setting-photo-file').click();
+$('setting-photo-choose').addEventListener('click',event=>{
+  if(androidAppVersion && Number(androidAppVersion.split('.').pop())>=24) return;
+  event.preventDefault();$('setting-photo-file').click();
 });
 $('setting-photo-file').addEventListener('change',event=>{resizeBackgroundImage(event.target.files[0]);event.target.value='';});
 $('setting-photo-remove').addEventListener('click',()=>{
@@ -1561,6 +1561,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.36':['De fotoachtergrond opent de galerij rechtstreeks vanuit de Android-app.'],
     '0.1.35':['Weergave bevat nieuwe achtergrond- en transparantieopties, plus dashboardknoppen per toestel.','De I²C-kaart sluit aan op de input- en outputkaarten.','De gatewaynaam staat bij Systeem en logs.'],
     '0.1.34':['App-updates staan bij Systeem en logs → Updates.','App delen heeft twee gelijke knoppen, een bevestiging bij kopiëren en een QR-kaart die sluit bij aanraken.','Afmelden en installatie verwijderen staan samen in één beheerkaart.'],
     '0.1.33':['De APK-downloadlink is ook als scanbare QR-code te tonen.'],

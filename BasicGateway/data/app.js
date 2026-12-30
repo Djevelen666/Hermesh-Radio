@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.37';
+const WEB_UI_VERSION = '0.1.38';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -247,7 +247,7 @@ function setAppearance(s) {
   $('button-transparency-value').textContent=buttonTransparency+'%';
   $('setting-transparency').setAttribute('aria-valuetext',transparency+' procent');
   $('setting-button-transparency').setAttribute('aria-valuetext',buttonTransparency+' procent');
-  $('photo-controls').hidden=s.background!=='photo';
+  $('setting-photo-remove').disabled=!localStorage.getItem(backgroundImageKey);
 }
 function appearanceValues() {
   return {theme:$('setting-theme').value,accent:$('setting-accent').value,density:$('setting-density').value,
@@ -340,7 +340,9 @@ async function resizeBackgroundImage(file) {
 }
 $('setting-photo-choose').addEventListener('click',event=>{
   if(androidAppVersion && Number(androidAppVersion.split('.').pop())>=24) return;
-  event.preventDefault();$('setting-photo-file').click();
+  event.preventDefault();
+  if(androidAppVersion) $('photo-status').textContent='Werk de Hermesh-app bij via Systeem en logs → Updates om je galerij te openen.';
+  else $('setting-photo-file').click();
 });
 $('setting-photo-file').addEventListener('change',event=>{resizeBackgroundImage(event.target.files[0]);event.target.value='';});
 $('setting-photo-remove').addEventListener('click',()=>{
@@ -1580,6 +1582,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.38':['Een knop voor de eigen achtergrondfoto is direct zichtbaar in Weergave.','Een oudere app toont een duidelijke aanwijzing om galerijtoegang te krijgen.'],
     '0.1.37':['Beheertoegang wordt na een tijdelijke verbindingsfout opnieuw gecontroleerd.','Beheer toont duidelijk wanneer dit toestel geen hoofdbeheerder is.'],
     '0.1.36':['De fotoachtergrond opent de galerij rechtstreeks vanuit de Android-app.'],
     '0.1.35':['Weergave bevat nieuwe achtergrond- en transparantieopties, plus dashboardknoppen per toestel.','De I²C-kaart sluit aan op de input- en outputkaarten.','De gatewaynaam staat bij Systeem en logs.'],

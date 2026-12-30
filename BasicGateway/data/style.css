@@ -288,6 +288,10 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 .photo-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .photo-controls[hidden]{display:none}
 .photo-controls small{width:100%}
+.photo-controls{margin-top:14px;padding:12px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius)}
+.photo-controls strong{width:100%}
+.photo-controls>div{display:flex;flex-wrap:wrap;gap:8px}
+.photo-controls .button-link{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--hm-accent);border-radius:var(--hm-inner-radius);color:#fff;text-decoration:none;font-weight:600}
 :root[data-theme][data-card-style=glass] .panel,:root[data-theme][data-card-style=glass] .node-card,:root[data-theme][data-card-style=glass] .favorite-card{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 24%,transparent)}
 :root[data-theme][data-card-style=holo] .panel,:root[data-theme][data-card-style=holo] .node-card,:root[data-theme][data-card-style=holo] .favorite-card{border-color:color-mix(in srgb,var(--hm-accent) 65%,#74ffe5);box-shadow:0 0 16px color-mix(in srgb,var(--hm-accent) 18%,transparent),inset 0 0 12px color-mix(in srgb,var(--hm-accent) 7%,transparent)}
 :root[data-theme] button:not(.danger):not(.star):not([aria-pressed]),:root[data-theme] .dashboard-nav a,:root[data-theme] .button-link{background:color-mix(in srgb,var(--hm-button) var(--hm-button-opacity),transparent)}

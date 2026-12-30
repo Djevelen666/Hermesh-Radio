@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.28">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.33">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.28&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.33&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -33,6 +33,7 @@
   <main>
     <div id="notice" role="status" hidden></div>
     <a id="update-banner" href="#updates" hidden>Nieuwe gatewayupdate beschikbaar →</a>
+    <a id="app-update-banner" href="#manage" hidden>Nieuwe appversie beschikbaar →</a>
     <div id="home-view">
       <div class="dashboard-toolbar">
         <h2>Dashboard</h2>
@@ -228,21 +229,36 @@
       <nav class="settings-nav" aria-label="Instellingen"><a href="#settings">Algemeen</a><a href="#system">Systeem en logs</a><a href="#manage" aria-current="page">Beheer</a></nav>
       <section id="access-panel" class="panel" hidden>
         <h2>Toegang per browser</h2>
-        <p>Maak een eenmalige uitnodiging voor een toestel. De uitnodiging vervalt na 15 minuten en kan maar één keer worden gebruikt.</p>
-        <label>Naam toestel <input id="access-name" maxlength="24" placeholder="Bijvoorbeeld Telefoon Nick"></label>
-        <button type="button" id="access-create">Uitnodiging maken</button>
+        <p>Een uitnodiging is 15 minuten geldig en kan één keer worden gebruikt.</p>
+        <div class="access-create-row">
+          <label>Naam toestel <input id="access-name" maxlength="24" placeholder="Bijvoorbeeld Telefoon Nick"></label>
+          <button type="button" id="access-create">Uitnodiging maken</button>
+        </div>
         <div id="access-invite" hidden>
           <p id="access-token" role="status"></p>
           <div id="access-qr" aria-label="QR-code voor Hermesh-uitnodiging"></div>
           <label>Deellink <input id="access-invite-link" readonly></label>
           <button type="button" id="access-copy-link">Link kopiëren</button>
         </div>
+        <h3 class="access-list-title">Gekoppelde toestellen <small id="access-count"></small></h3>
         <div id="access-list"></div>
+      </section>
+      <section class="panel">
+        <h2>Hermesh-app</h2>
+        <p>Deel de APK-link om Hermesh op een ander Android-toestel te installeren. Maak daarna hierboven een uitnodiging voor toegang.</p>
+        <div class="app-download-actions">
+          <a id="app-download" class="button-link" href="https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk">App downloaden</a>
+          <button type="button" id="app-download-copy">Downloadlink kopiëren</button>
+          <button type="button" id="app-download-qr-toggle" aria-expanded="false" aria-controls="app-download-qr">QR-code tonen</button>
+          <button type="button" id="app-update-check">App-update controleren</button>
+        </div>
+        <div id="app-download-qr" hidden aria-label="QR-code voor Hermesh-app"></div>
+        <small id="app-update-status" role="status"></small>
       </section>
       <section class="panel"><h2>Toegang</h2><button type="button" id="logout">Afmelden</button></section>
       <section id="install-reset-panel" class="panel reset-panel" hidden>
         <h2>Installatie verwijderen</h2>
-        <p>Hiermee verwijder je wifi, gebruikers, koppelingen, instellingen en geschiedenis. Bereikbare nodes krijgen een ontkoppelverzoek; een onbereikbare node moet je apart resetten.</p>
+        <p>Verwijdert wifi, gebruikers, koppelingen, instellingen en geschiedenis. Onbereikbare nodes moet je apart resetten.</p>
         <button id="install-reset-open" class="danger-button" type="button">Hele installatie verwijderen</button>
       </section>
     </div>
@@ -279,6 +295,6 @@
       </section>
     </div>
   </main>
-  <script src="/app.js?v=0.1.28"></script>
+  <script src="/app.js?v=0.1.33"></script>
 </body>
 </html>

@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.28';
+const WEB_UI_VERSION = '0.1.33';
+const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
+const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
+const APP_FIRST_UPDATE_VERSION='0.1.23';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -19,6 +22,7 @@ let gatewaySettings={gatewayName:'Hermesh',tempUnit:'C',...appearanceDefaults};
 let deviceAppearance=readPreference(appearanceKey);
 let settings={...gatewaySettings,...deviceAppearance}, lastNodes=[];
 let historyNode=null, historyHours=1, historyRequest=0, historyData=null;
+const historySelections={temperature:null,humidity:null};
 let dashboardLayout=[], dashboardReady=false, dashboardEditing=false, dashboardDirty=false;
 let dashboardDrag=null, dashboardLoading=false, legacyDashboard=null;
 let climateFavoriteBusy=false;
@@ -344,6 +348,7 @@ async function loadBrowserAccess() {
     $('updates-access-note').hidden=true;
     $('install-reset-panel').hidden=!gatewaySettings.installationId;
     $('access-list').replaceChildren();
+    $('access-count').textContent=String(data.devices.length);
     for(const device of data.devices) {
       const row=document.createElement('div'); row.className='item';
       const label=document.createElement('span'); label.textContent=device.name+(device.id===0?' · hoofdbeheerder':''); row.append(label);
@@ -425,6 +430,71 @@ $('access-copy-link').addEventListener('click',async()=>{
   try {await navigator.clipboard.writeText(field.value);notice('Uitnodigingslink gekopieerd.');}
   catch(_) {field.focus();field.select();document.execCommand('copy');notice('Uitnodigingslink gekopieerd.');}
 });
+if(androidAppVersion) {
+  if(Number(androidAppVersion.split('.').pop())>=22) $('app-download').href='hermesh://download-app';
+  else $('app-download').addEventListener('click',async event=>{
+    event.preventDefault();
+    try {await navigator.clipboard.writeText(APP_DOWNLOAD_URL);notice('Link gekopieerd. Open hem in je browser om de APK te downloaden.');}
+    catch(_) {notice('Gebruik Downloadlink kopiëren en open die in je browser.',true);}
+  });
+}
+$('app-download-copy').addEventListener('click',async()=>{
+  try {await navigator.clipboard.writeText(APP_DOWNLOAD_URL);notice('Downloadlink gekopieerd.');}
+  catch(_) {
+    const field=document.createElement('textarea');field.value=APP_DOWNLOAD_URL;field.style.position='fixed';field.style.opacity='0';
+    document.body.append(field);field.select();
+    const copied=document.execCommand('copy');field.remove();
+    notice(copied?'Downloadlink gekopieerd.':'Kopiëren is niet gelukt.',!copied);
+  }
+});
+$('app-download-qr-toggle').addEventListener('click',async()=>{
+  const panel=$('app-download-qr'),button=$('app-download-qr-toggle');
+  if(!panel.hidden) {panel.hidden=true;button.textContent='QR-code tonen';button.setAttribute('aria-expanded','false');return;}
+  try {
+    await loadQrLibrary();
+    const qr=qrcode(0,'M');qr.addData(APP_DOWNLOAD_URL,'Byte');qr.make();
+    panel.innerHTML=qr.createSvgTag(5,4);
+    panel.hidden=false;button.textContent='QR-code verbergen';button.setAttribute('aria-expanded','true');
+  } catch(_) {notice('QR-code maken mislukt.',true);}
+});
+let checkingAppUpdate=false;
+function versionParts(value) {return String(value||'').split('.').map(part=>Number(part)||0);}
+function newerVersion(candidate,current) {
+  const a=versionParts(candidate),b=versionParts(current);
+  for(let i=0;i<Math.max(a.length,b.length);i++) {
+    if((a[i]||0)!==(b[i]||0)) return (a[i]||0)>(b[i]||0);
+  }
+  return false;
+}
+async function checkAppUpdate() {
+  if(checkingAppUpdate) return;
+  checkingAppUpdate=true;
+  const button=$('app-update-check'),status=$('app-update-status'),banner=$('app-update-banner');
+  button.disabled=true;status.textContent='Appversie controleren…';
+  try {
+    const response=await fetch(APP_UPDATE_URL,{cache:'no-store'});
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    const info=await response.json();
+    if(!/^\d+\.\d+\.\d+$/.test(info.versionName)) throw new Error('Ongeldige versiegegevens');
+    if(androidAppVersion && newerVersion(info.versionName,androidAppVersion)) {
+      status.textContent=`Versie ${info.versionName} beschikbaar · geïnstalleerd: ${androidAppVersion}`;
+      banner.textContent=`Hermesh-app ${info.versionName} beschikbaar →`;
+      banner.hidden=false;
+    } else {
+      banner.hidden=true;
+      status.textContent=androidAppVersion?`Je gebruikt de nieuwste appversie (${androidAppVersion}).`:`Nieuwste APK: ${info.versionName}`;
+    }
+  } catch(_) {
+    if(androidAppVersion && newerVersion(APP_FIRST_UPDATE_VERSION,androidAppVersion)) {
+      banner.textContent=`Hermesh-app ${APP_FIRST_UPDATE_VERSION} beschikbaar →`;
+      banner.hidden=false;
+      status.textContent=`Versie ${APP_FIRST_UPDATE_VERSION} beschikbaar. Download de APK om de automatische versiecontrole te activeren.`;
+    } else status.textContent='Appversie controleren lukt nu niet. Probeer het later opnieuw.';
+  }
+  finally {button.disabled=false;checkingAppUpdate=false;}
+}
+$('app-update-check').addEventListener('click',checkAppUpdate);
+if(androidAppVersion) setTimeout(checkAppUpdate,2000);
 const logoutDialog=document.createElement('dialog');
 logoutDialog.className='card-options-dialog';document.body.append(logoutDialog);
 let logoutTimer=0,logoutUnlock=0,logoutSending=false;
@@ -677,6 +747,7 @@ function route() {
   const next=climate?Number(climate[1]):null;
   if(next!==historyNode) {
     historyNode=next; historyData=null; historyRequest++;
+    historySelections.temperature=null; historySelections.humidity=null;
     if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
   }
   if(shuttersPage) { loadShutters(); if(isAdmin) loadShuttersConfig(); }
@@ -705,8 +776,9 @@ function beginNavPress(item,id,x,y) {
   press.timer=setTimeout(()=>{
     if(navPress!==press) return;
     press.active=true;item.classList.add('press-active');
+    if(typeof id==='number') try { dashboardNav.setPointerCapture(id); } catch(_) {}
     if(navigator.vibrate) navigator.vibrate(15);
-  },500);
+  },400);
 }
 function moveNavPress(id,x,y,event) {
   const p=navPress;
@@ -716,11 +788,11 @@ function moveNavPress(id,x,y,event) {
   if(event?.cancelable) event.preventDefault();
   if(distance<=8 && !p.moving) return;
   p.moving=true;p.item.classList.add('dragging');
-  const target=document.elementFromPoint(x,y)?.closest('.dashboard-nav a[data-nav]');
-  if(!target || target===p.item || target.parentElement!==dashboardNav) return;
-  const rect=target.getBoundingClientRect();
-  const after=y>rect.bottom || (y>=rect.top && x>rect.left+rect.width/2);
-  dashboardNav.insertBefore(p.item,after?target.nextElementSibling:target);
+  const before=navItems().filter(item=>item!==p.item).find(item=>{
+    const rect=item.getBoundingClientRect();
+    return x<rect.left+rect.width/2;
+  });
+  if(p.item.nextElementSibling!==(before||null)) dashboardNav.insertBefore(p.item,before||null);
 }
 function finishNavPress(id,cancel=false) {
   const p=navPress;
@@ -732,7 +804,10 @@ function finishNavPress(id,cancel=false) {
   if(cancel && p.moving) {
     const items=new Map(navItems().map(item=>[item.dataset.nav,item]));
     for(const key of p.order) dashboardNav.append(items.get(key));
-  } else if(p.moving) writePreference(navOrderKey,navItems().map(item=>item.dataset.nav));
+  } else if(p.moving && p.order.join(',')!==navItems().map(item=>item.dataset.nav).join(',')) {
+    const saved=writePreference(navOrderKey,navItems().map(item=>item.dataset.nav));
+    gatewayFeedback(saved?'Knoppenvolgorde opgeslagen op dit toestel':'Knoppenvolgorde niet opgeslagen',!saved);
+  }
 }
 restoreNavOrder();
 dashboardNav.addEventListener('click',event=>{
@@ -741,30 +816,41 @@ dashboardNav.addEventListener('click',event=>{
 dashboardNav.addEventListener('touchstart',event=>{
   if(event.touches.length!==1) return;
   const item=event.target.closest('a[data-nav]');
-  if(item) {const t=event.changedTouches[0];beginNavPress(item,t.identifier,t.clientX,t.clientY);}
-},{passive:true});
+  if(!item) return;
+  event.preventDefault();
+  const touch=event.changedTouches[0];
+  beginNavPress(item,'touch-'+touch.identifier,touch.clientX,touch.clientY);
+},{passive:false});
 document.addEventListener('touchmove',event=>{
-  const t=Array.from(event.changedTouches).find(t=>t.identifier===navPress?.id);
-  if(t) moveNavPress(t.identifier,t.clientX,t.clientY,event);
+  const touch=Array.from(event.changedTouches).find(t=>'touch-'+t.identifier===navPress?.id);
+  if(touch) moveNavPress('touch-'+touch.identifier,touch.clientX,touch.clientY,event);
 },{passive:false});
 for(const type of ['touchend','touchcancel']) document.addEventListener(type,event=>{
-  for(const t of event.changedTouches) if(t.identifier===navPress?.id) finishNavPress(t.identifier,type==='touchcancel');
-});
+  for(const touch of event.changedTouches) {
+    const id='touch-'+touch.identifier, press=navPress;
+    if(press?.id!==id) continue;
+    if(event.cancelable) event.preventDefault();
+    const tap=type==='touchend' && !press.active;
+    finishNavPress(id,type==='touchcancel');
+    if(tap) location.hash=press.item.getAttribute('href');
+  }
+},{passive:false});
 dashboardNav.addEventListener('pointerdown',event=>{
-  if(event.pointerType==='touch' || event.button!==0) return;
+  if(event.pointerType==='touch' || event.button!==0 || !event.isPrimary) return;
   const item=event.target.closest('a[data-nav]');
-  if(item) beginNavPress(item,'mouse-'+event.pointerId,event.clientX,event.clientY);
+  if(!item) return;
+  beginNavPress(item,event.pointerId,event.clientX,event.clientY);
 });
 document.addEventListener('pointermove',event=>{
-  if(event.pointerType!=='touch') moveNavPress('mouse-'+event.pointerId,event.clientX,event.clientY,event);
+  moveNavPress(event.pointerId,event.clientX,event.clientY,event);
 });
 document.addEventListener('pointerup',event=>{
-  if(event.pointerType!=='touch') finishNavPress('mouse-'+event.pointerId);
+  finishNavPress(event.pointerId);
 });
 document.addEventListener('pointercancel',event=>{
-  if(event.pointerType!=='touch') finishNavPress('mouse-'+event.pointerId,true);
+  finishNavPress(event.pointerId,true);
 });
-dashboardNav.addEventListener('contextmenu',event=>{if(navPress?.active) event.preventDefault();});
+dashboardNav.addEventListener('contextmenu',event=>{if(navPress) event.preventDefault();});
 window.addEventListener('blur',()=>{if(navPress) finishNavPress(navPress.id,true);});
 function shutterFavorites() {
   const saved=readPreference(shutterFavoriteKey);
@@ -779,7 +865,7 @@ function sortedShutters(devices) {
   const order=new Map(saved.map((url,index)=>[url,index]));
   return [...devices].sort((a,b)=>(order.get(a.url)??Infinity)-(order.get(b.url)??Infinity));
 }
-let shutterPress=null;
+let shutterPress=null, shutterRockerDrag=null;
 function renderShutters(data) {
   shuttersData=data;
   const configured=!!data.configured, ready=!!data.ready;
@@ -873,11 +959,11 @@ $('shutters-grid').addEventListener('click',async event=>{
   const button=event.target.closest('[data-shutter-action]');
   if(button) sendShutterCommand(button);
 });
-async function sendShutterCommand(button) {
+async function sendShutterCommand(button,action=button.dataset.shutterAction) {
   if(button.disabled) return;
   button.disabled=true;
   try {
-    await request('/api/connexoon/command',{url:button.dataset.url,action:button.dataset.shutterAction});
+    await request('/api/connexoon/command',{url:button.dataset.url,action});
     gatewayFeedback('Rolluikopdracht verzonden');
     setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
   } catch(error) { gatewayFeedback('Rolluikopdracht mislukt · '+error.message,true); }
@@ -886,6 +972,50 @@ async function sendShutterCommand(button) {
 $('dashboard').addEventListener('click',event=>{
   const button=event.target.closest('[data-shutter-action]');
   if(button) sendShutterCommand(button);
+});
+function rockerDirection(button,delta) {
+  if(delta<=-16 && button.dataset.canOpen==='true') return 'open';
+  if(delta>=16 && button.dataset.canClose==='true') return 'close';
+  return '';
+}
+function finishShutterRocker(event,cancel=false) {
+  const drag=shutterRockerDrag;
+  if(!drag || drag.id!==event.pointerId) return;
+  shutterRockerDrag=null;
+  drag.button.removeAttribute('data-dragging');
+  drag.button.removeAttribute('data-direction');
+  drag.button.style.removeProperty('--rocker-shift');
+  if(!cancel && drag.action) sendShutterCommand(drag.button,drag.action);
+}
+const favoriteDashboard=$('dashboard');
+favoriteDashboard.addEventListener('pointerdown',event=>{
+  const button=event.target.closest('[data-shutter-rocker]');
+  if(!button || button.disabled || event.button!==0 || !event.isPrimary) return;
+  shutterRockerDrag={button,id:event.pointerId,startY:event.clientY,action:''};
+  button.dataset.dragging='';
+  button.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+favoriteDashboard.addEventListener('pointermove',event=>{
+  const drag=shutterRockerDrag;
+  if(!drag || drag.id!==event.pointerId) return;
+  const delta=event.clientY-drag.startY;
+  drag.button.style.setProperty('--rocker-shift',`${Math.max(-21,Math.min(21,delta))}px`);
+  drag.action=rockerDirection(drag.button,delta);
+  if(drag.action) drag.button.dataset.direction=drag.action;
+  else drag.button.removeAttribute('data-direction');
+});
+favoriteDashboard.addEventListener('pointerup',event=>finishShutterRocker(event));
+favoriteDashboard.addEventListener('pointercancel',event=>finishShutterRocker(event,true));
+window.addEventListener('blur',()=>{
+  if(shutterRockerDrag) finishShutterRocker({pointerId:shutterRockerDrag.id},true);
+});
+favoriteDashboard.addEventListener('keydown',event=>{
+  const button=event.target.closest('[data-shutter-rocker]');
+  if(!button || button.disabled || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const action=event.key==='ArrowUp'?'open':'close';
+  if(button.dataset[action==='open'?'canOpen':'canClose']==='true') sendShutterCommand(button,action);
 });
 $('shutters-grid').addEventListener('change',async event=>{
   const slider=event.target.closest('[data-shutter-position]');
@@ -1267,12 +1397,14 @@ function shutterFavoriteContent(shutter) {
   const closure=Number.isInteger(shutter.closure)&&shutter.closure>=0&&shutter.closure<=100?shutter.closure:null;
   const active=!!shuttersData?.ready && !!shutter.available;
   const url=esc(shutter.url);
-  return `<div class="io-row shutter-favorite-row"><div class="io-info"><b>${esc(shutter.label||'Rolluik')}</b><span>${closure===null?'Stand onbekend':closure+'% gesloten'}</span></div>
-    <div class="shutter-mini-actions" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
-      <button type="button" data-shutter-action="open" data-url="${url}" aria-label="Open ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canOpen?'':'disabled'}>↑</button>
-      <button type="button" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
-      <button type="button" data-shutter-action="close" data-url="${url}" aria-label="Sluit ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canClose?'':'disabled'}>↓</button>
-    </div></div>`;
+  return `<div class="io-row shutter-favorite-row" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
+    <div class="io-info"><b>${esc(shutter.label||'Rolluik')}</b><span>${closure===null?'Stand onbekend':closure+'% gesloten'}</span>
+      <button type="button" class="shutter-stop" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
+    </div>
+    <button type="button" class="shutter-rocker" data-shutter-rocker data-url="${url}" data-can-open="${!!shutter.canOpen}" data-can-close="${!!shutter.canClose}"
+      aria-label="${esc(shutter.label||'Rolluik')}: sleep omhoog om te openen of omlaag om te sluiten; laat los om te sturen" ${active&&(shutter.canOpen||shutter.canClose)?'':'disabled'}>
+      <span class="rocker-track" aria-hidden="true"></span><span class="rocker-up" aria-hidden="true">↑</span><span class="rocker-thumb" aria-hidden="true"></span><span class="rocker-down" aria-hidden="true">↓</span>
+    </button></div>`;
 }
 function groupFavoriteContent(g) {
   const outputs=g.members.filter(m=>m.slot>=4);
@@ -1299,7 +1431,7 @@ function favoriteContent(entries) {
   return `<h2>Favorieten</h2><div class="favorite-list">${rows.join('')}</div>`;
 }
 function renderDashboard(nodes) {
-  if(dashboardEditing || dashboardPress || favoritePress || dashboardMenuCard) return;
+  if(dashboardEditing || dashboardPress || favoritePress || dashboardMenuCard || shutterRockerDrag) return;
   const grid=$('dashboard'), items=dashboardItems(nodes);
   const cards=new Map(Array.from(grid.querySelectorAll('.dashboard-card')).map(c=>[c.dataset.card,c]));
   for(const [id,card] of cards) if(!items.has(id)) { card.remove(); cards.delete(id); }
@@ -1362,6 +1494,11 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.33':['De APK-downloadlink is ook als scanbare QR-code te tonen.'],
+    '0.1.32':['Beheer kan de nieuwste appversie controleren. Een nieuwere APK verschijnt ook als melding op het dashboard.'],
+    '0.1.31':['Beheer heeft een directe APK-download en een knop om de downloadlink te kopiëren.','De Beheer-pagina heeft compactere toestelregels en gelijkgetrokken marges.'],
+    '0.1.30':['Rolluikfavorieten hebben de Stop-knop linksonder en de schakelaar rechts, met meer ruimte voor de naam.','Lang indrukken en slepen van de vijf dashboardknoppen werkt op telefoons; een korte tik opent de pagina.'],
+    '0.1.29':['Temperatuur en luchtvochtigheid tonen bij aanraken de exacte meting en tijd.','De vijf dashboardknoppen zijn op telefoons betrouwbaarder te verplaatsen door lang indrukken en slepen.','Rolluikfavorieten hebben een schakelaar die vanuit het midden omhoog of omlaag beweegt en een aparte stopknop.'],
     '0.1.28':['Een gebruikte uitnodigings-QR verdwijnt automatisch uit Beheer.','Uiterlijkopties blijven op een 360-pixel scherm in twee kolommen staan.','Afmelden heeft een rode rand.'],
     '0.1.27':['Uitnodigings-QR-codes bevatten het gatewayadres zodat de app sneller kan koppelen.'],
     '0.1.26':['Een gemist stylesheet wordt automatisch opnieuw geladen.','Temperatuur en luchtvochtigheid worden als vloeiende lijnen getekend; onderbrekingen blijven zichtbaar.'],
@@ -1379,6 +1516,8 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.23':['De app kan het openbare versiebestand ophalen voor een melding over een nieuwe APK.'],
+    '0.1.22':['De APK-download vanuit Beheer opent de systeembrowser op Android.'],
     '0.1.21':['De QR-scanner draait mee met een rechtop gehouden telefoon.','Na scannen controleert de app direct het gatewayadres uit de QR-code.'],
     '0.1.20':['De ontbrekende AndroidX-bibliotheek voor de QR-camera is aan de APK toegevoegd.'],
     '0.1.19':['De QR-scanner opent zonder de Android-vlag die terugkeer met scanresultaat blokkeerde.','De app vraagt eerst cameratoegang en toont een melding als openen mislukt.','Bij het openen van de scanner pauzeert de app zonder onnodige WebView-cookieopslag.'],
@@ -1443,7 +1582,7 @@ function renderSystemInfo(info,force=false) {
   const progress=(used,total)=>Number(total)>0?`<progress max="${Number(total)}" value="${Math.min(Number(used)||0,Number(total))}"></progress>`:'';
   const items=[
     `<div class="system-info-item"><small>Gatewayfirmware</small>${versionButton('gateway',info.firmwareVersion,'Hermesh '+(info.firmwareVersion||'onbekend'))}<small>Build ${esc(info.build||'onbekend')}</small></div>`,
-    `<div class="system-info-item"><small>Webinterface</small>${versionButton('web',WEB_UI_VERSION,'Hermesh Web '+WEB_UI_VERSION)}<small>${info.webVersion===WEB_UI_VERSION?'Gateway en webbestanden gelijk':`Gateway verwacht Web ${esc(info.webVersion||'onbekend')}`}</small></div>`,
+    `<div class="system-info-item"><small>Webinterface</small>${versionButton('web',WEB_UI_VERSION,'Hermesh Web '+WEB_UI_VERSION)}<small>${info.webVersion===WEB_UI_VERSION?'Gateway en webbestanden gelijk':`Gatewayfirmware meldt Web ${esc(info.webVersion||'onbekend')}`}</small></div>`,
     `<div class="system-info-item"><small>ESP32-software</small><strong>${esc(chip.model||'onbekend')} · revisie ${esc(chip.revision??'—')}</strong><small>Arduino-ESP32 ${esc(chip.arduinoCore||'onbekend')} · ESP-IDF ${esc(chip.sdk||'onbekend')}</small></div>`,
     `<div class="system-info-item"><small>Flash totaal</small><strong>${formatBytes(chip.flashBytes)}</strong><small>Fysieke flashchip</small></div>`,
     `<div class="system-info-item"><small>Actieve firmwarepartitie</small><strong>${esc(app.activeLabel||'onbekend')} · ${formatBytes(app.usedBytes)} / ${formatBytes(app.activeSlotBytes)}</strong><small>${formatBytes(Math.max(0,(Number(app.activeSlotBytes)||0)-(Number(app.usedBytes)||0)))} vrij · offset ${formatBytes(app.activeOffset)}</small>${progress(app.usedBytes,app.activeSlotBytes)}</div>`,
@@ -1613,7 +1752,7 @@ function updateHistoryRange() {
 }
 function drawChart(target, data, kind) {
   const el=$(target), points=data.points || [];
-  if(!points.length) { el.innerHTML='<p>Nog geen metingen in deze periode.</p>'; return; }
+  if(!points.length) { historySelections[kind]=null; el.innerHTML='<p>Nog geen metingen in deze periode.</p>'; return; }
   const width=Math.max(300,Math.round(el.clientWidth||500)), height=220;
   const left=48, right=width-12, top=14, bottom=height-45;
   const end=data.now, start=end-historyHours*3600;
@@ -1668,7 +1807,64 @@ function drawChart(target, data, kind) {
     }
   }
   const unit=kind==='humidity'?'%':'°'+settings.tempUnit;
-  el.innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${kind==='humidity'?'Luchtvochtigheid':'Temperatuur'} in ${unit}, afgelopen ${historyHours} uur" class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}</svg>`;
+  const label=kind==='humidity'?'Luchtvochtigheid':'Temperatuur';
+  el.innerHTML=`<div class="chart-readout" role="status" hidden></div>
+    <svg viewBox="0 0 ${width} ${height}" role="slider" tabindex="0" aria-label="${label}: meetpunt kiezen"
+      aria-valuemin="0" aria-valuemax="${points.length-1}" aria-valuenow="0" aria-valuetext="Gebruik de pijltjestoetsen om een meting te kiezen"
+      class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}
+      <line class="chart-cursor" y1="${top}" y2="${bottom}" hidden/><circle class="chart-cursor-dot" r="6" hidden/></svg>
+    <small class="chart-hint">Tik of sleep over de grafiek voor waarde en tijdstip.</small>`;
+  const svg=el.querySelector('svg'), cursor=el.querySelector('.chart-cursor');
+  const marker=el.querySelector('.chart-cursor-dot'), readout=el.querySelector('.chart-readout');
+  const samples=points.map((point,i)=>({time:point[0],value:values[i],x:x(point[0]),y:y(values[i])}));
+  let selectedIndex=-1, dragging=null;
+  const nearestIndex=time=>{
+    let lo=0, hi=samples.length;
+    while(lo<hi) {const mid=(lo+hi)>>1;if(samples[mid].time<time)lo=mid+1;else hi=mid;}
+    if(lo===0) return 0;
+    if(lo===samples.length) return lo-1;
+    return time-samples[lo-1].time<=samples[lo].time-time?lo-1:lo;
+  };
+  const show=index=>{
+    selectedIndex=Math.max(0,Math.min(samples.length-1,index));
+    const sample=samples[selectedIndex];
+    historySelections[kind]=sample.time;
+    cursor.removeAttribute('hidden'); marker.removeAttribute('hidden'); readout.hidden=false;
+    cursor.setAttribute('x1',sample.x); cursor.setAttribute('x2',sample.x);
+    marker.setAttribute('cx',sample.x); marker.setAttribute('cy',sample.y);
+    const value=sample.value.toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1})+' '+unit;
+    const time=new Date(sample.time*1000).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    readout.textContent=`${value} · ${time}`;
+    readout.style.left=`${Math.max(80,Math.min(el.clientWidth-80,sample.x))}px`;
+    svg.setAttribute('aria-valuenow',String(selectedIndex));
+    svg.setAttribute('aria-valuetext',`${value}, ${time}`);
+  };
+  const chooseAt=clientX=>{
+    const rect=svg.getBoundingClientRect();
+    if(!rect.width) return;
+    const svgX=(clientX-rect.left)*width/rect.width;
+    const time=start+(svgX-left)/(right-left)*(end-start);
+    show(nearestIndex(time));
+  };
+  svg.addEventListener('pointerdown',event=>{
+    if(event.button!==0) return;
+    dragging=event.pointerId; svg.setPointerCapture(event.pointerId);
+    chooseAt(event.clientX);
+  });
+  svg.addEventListener('pointermove',event=>{
+    if(event.pointerType==='mouse' || dragging===event.pointerId) chooseAt(event.clientX);
+  });
+  for(const type of ['pointerup','pointercancel']) svg.addEventListener(type,event=>{
+    if(dragging===event.pointerId) dragging=null;
+  });
+  svg.addEventListener('keydown',event=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    if(event.key==='Home') show(0);
+    else if(event.key==='End') show(samples.length-1);
+    else show((selectedIndex<0?0:selectedIndex)+(event.key==='ArrowRight'?1:-1));
+  });
+  if(historySelections[kind]!==null) show(nearestIndex(historySelections[kind]));
 }
 function drawHistory() {
   if(!historyData || historyNode===null) return;
@@ -1711,6 +1907,7 @@ $('history-range').addEventListener('click',e=>{
   if(!button) return;
   historyHours=Number(button.dataset.hours);
   try { localStorage.setItem('hermeshClimateHours',String(historyHours)); } catch(_) {}
+  historySelections.temperature=null; historySelections.humidity=null;
   historyData=null;
   $('temperature-chart').innerHTML=''; $('humidity-chart').innerHTML='';
   updateHistoryRange(); loadClimateHistory();

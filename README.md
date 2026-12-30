@@ -1,5 +1,7 @@
 # Hermesh Radio updates
 
+De Android-app is afzonderlijk te downloaden via [Hermesh.apk](https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk). Zie [downloads/README.md](downloads/README.md) voor de huidige versie en controlehash.
+
 Deze repository bevat de Hermesh-broncode en is de openbare updatebron voor de
 Hermesh ESP32-S3-gateway. De actuele gatewaybron staat in `BasicGateway/`,
 `HermeshGateway/`, `HermeshCommon/` en `HermeshCrypto/`. De Uno-node staat in

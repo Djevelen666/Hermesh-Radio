@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.33';
+const WEB_UI_VERSION = '0.1.34';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -425,38 +425,46 @@ function loadQrLibrary() {
   }).catch(error=>{qrLibraryLoad=null;throw error;});
   return qrLibraryLoad;
 }
-$('access-copy-link').addEventListener('click',async()=>{
-  const field=$('access-invite-link');
-  try {await navigator.clipboard.writeText(field.value);notice('Uitnodigingslink gekopieerd.');}
-  catch(_) {field.focus();field.select();document.execCommand('copy');notice('Uitnodigingslink gekopieerd.');}
-});
-if(androidAppVersion) {
-  if(Number(androidAppVersion.split('.').pop())>=22) $('app-download').href='hermesh://download-app';
-  else $('app-download').addEventListener('click',async event=>{
-    event.preventDefault();
-    try {await navigator.clipboard.writeText(APP_DOWNLOAD_URL);notice('Link gekopieerd. Open hem in je browser om de APK te downloaden.');}
-    catch(_) {notice('Gebruik Downloadlink kopiëren en open die in je browser.',true);}
-  });
+let copyToastTimer=0;
+function showCopyToast(message) {
+  const toast=$('copy-toast');
+  clearTimeout(copyToastTimer);
+  toast.textContent=message;toast.hidden=false;
+  copyToastTimer=setTimeout(()=>{toast.hidden=true;},2600);
 }
-$('app-download-copy').addEventListener('click',async()=>{
-  try {await navigator.clipboard.writeText(APP_DOWNLOAD_URL);notice('Downloadlink gekopieerd.');}
+async function copyLink(value,message) {
+  let copied=false;
+  try {await navigator.clipboard.writeText(value);copied=true;}
   catch(_) {
-    const field=document.createElement('textarea');field.value=APP_DOWNLOAD_URL;field.style.position='fixed';field.style.opacity='0';
+    const field=document.createElement('textarea');
+    field.value=value;field.style.position='fixed';field.style.opacity='0';
     document.body.append(field);field.select();
-    const copied=document.execCommand('copy');field.remove();
-    notice(copied?'Downloadlink gekopieerd.':'Kopiëren is niet gelukt.',!copied);
+    try {copied=document.execCommand('copy');} catch(_) {}
+    field.remove();
   }
-});
+  if(copied) showCopyToast(message);
+  else notice('Link kopiëren is niet gelukt.',true);
+}
+$('access-copy-link').addEventListener('click',()=>copyLink($('access-invite-link').value,'Uitnodigingslink gekopieerd'));
+$('app-download-copy').addEventListener('click',()=>copyLink(APP_DOWNLOAD_URL,'Downloadlink gekopieerd'));
+const appQrDialog=$('app-download-qr-dialog');
 $('app-download-qr-toggle').addEventListener('click',async()=>{
-  const panel=$('app-download-qr'),button=$('app-download-qr-toggle');
-  if(!panel.hidden) {panel.hidden=true;button.textContent='QR-code tonen';button.setAttribute('aria-expanded','false');return;}
   try {
     await loadQrLibrary();
     const qr=qrcode(0,'M');qr.addData(APP_DOWNLOAD_URL,'Byte');qr.make();
-    panel.innerHTML=qr.createSvgTag(5,4);
-    panel.hidden=false;button.textContent='QR-code verbergen';button.setAttribute('aria-expanded','true');
+    $('app-download-qr').innerHTML=qr.createSvgTag(5,4);
+    appQrDialog.showModal();
   } catch(_) {notice('QR-code maken mislukt.',true);}
 });
+appQrDialog.addEventListener('click',()=>appQrDialog.close());
+appQrDialog.addEventListener('close',()=>$('app-download-qr-toggle').focus());
+const appUpdateDownload=$('app-update-download');
+if(androidAppVersion) {
+  if(Number(androidAppVersion.split('.').pop())>=22) appUpdateDownload.href='hermesh://download-app';
+  else appUpdateDownload.addEventListener('click',event=>{
+    event.preventDefault();copyLink(APP_DOWNLOAD_URL,'Downloadlink gekopieerd · open hem in je browser');
+  });
+}
 let checkingAppUpdate=false;
 function versionParts(value) {return String(value||'').split('.').map(part=>Number(part)||0);}
 function newerVersion(candidate,current) {
@@ -480,16 +488,19 @@ async function checkAppUpdate() {
       status.textContent=`Versie ${info.versionName} beschikbaar · geïnstalleerd: ${androidAppVersion}`;
       banner.textContent=`Hermesh-app ${info.versionName} beschikbaar →`;
       banner.hidden=false;
+      appUpdateDownload.hidden=false;
     } else {
       banner.hidden=true;
+      appUpdateDownload.hidden=true;
       status.textContent=androidAppVersion?`Je gebruikt de nieuwste appversie (${androidAppVersion}).`:`Nieuwste APK: ${info.versionName}`;
     }
   } catch(_) {
     if(androidAppVersion && newerVersion(APP_FIRST_UPDATE_VERSION,androidAppVersion)) {
       banner.textContent=`Hermesh-app ${APP_FIRST_UPDATE_VERSION} beschikbaar →`;
       banner.hidden=false;
+      appUpdateDownload.hidden=false;
       status.textContent=`Versie ${APP_FIRST_UPDATE_VERSION} beschikbaar. Download de APK om de automatische versiecontrole te activeren.`;
-    } else status.textContent='Appversie controleren lukt nu niet. Probeer het later opnieuw.';
+    } else {appUpdateDownload.hidden=true;status.textContent='Appversie controleren lukt nu niet. Probeer het later opnieuw.';}
   }
   finally {button.disabled=false;checkingAppUpdate=false;}
 }
@@ -1494,6 +1505,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.34':['App-updates staan bij Systeem en logs → Updates.','App delen heeft twee gelijke knoppen, een bevestiging bij kopiëren en een QR-kaart die sluit bij aanraken.','Afmelden en installatie verwijderen staan samen in één beheerkaart.'],
     '0.1.33':['De APK-downloadlink is ook als scanbare QR-code te tonen.'],
     '0.1.32':['Beheer kan de nieuwste appversie controleren. Een nieuwere APK verschijnt ook als melding op het dashboard.'],
     '0.1.31':['Beheer heeft een directe APK-download en een knop om de downloadlink te kopiëren.','De Beheer-pagina heeft compactere toestelregels en gelijkgetrokken marges.'],

@@ -1345,6 +1345,8 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.20':['De ontbrekende AndroidX-bibliotheek voor de QR-camera is aan de APK toegevoegd.'],
+    '0.1.19':['De QR-scanner opent zonder de Android-vlag die terugkeer met scanresultaat blokkeerde.','De app vraagt eerst cameratoegang en toont een melding als openen mislukt.','Bij het openen van de scanner pauzeert de app zonder onnodige WebView-cookieopslag.'],
     '0.1.18':['Uitnodigingen kunnen rechtstreeks met de camera in de Hermesh-app worden gescand.'],
     '0.1.17':['De achtergrond van het opstartplaatje, de lege ruimte eromheen en de systeembalken hebben nu dezelfde donkere kleur.'],
     '0.1.16':['De radiogolven in het opstartscherm bewegen op halve snelheid.','De drie lichtpunten lichten op wanneer een ring ze passeert.'],

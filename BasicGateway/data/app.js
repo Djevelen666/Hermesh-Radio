@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.38';
+const WEB_UI_VERSION = '0.1.39';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -1582,6 +1582,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.39':['De gatewaystatus staat onder de naam, met tijd en datum eronder.','De dashboardkeuzes voor Rolluiken en Camera hebben rechts uitgelijnde vinkjes.'],
     '0.1.38':['Een knop voor de eigen achtergrondfoto is direct zichtbaar in Weergave.','Een oudere app toont een duidelijke aanwijzing om galerijtoegang te krijgen.'],
     '0.1.37':['Beheertoegang wordt na een tijdelijke verbindingsfout opnieuw gecontroleerd.','Beheer toont duidelijk wanneer dit toestel geen hoofdbeheerder is.'],
     '0.1.36':['De fotoachtergrond opent de galerij rechtstreeks vanuit de Android-app.'],
@@ -1670,8 +1671,6 @@ function renderSystemInfo(info,force=false) {
   // Keep the open version picker in place while periodic system polling runs.
   if(!force && openReleaseComponent && $('system-info').querySelector('[data-version-list]')) return;
   if(!info) { $('system-info').innerHTML='<p>Systeemgegevens niet beschikbaar.</p>'; return; }
-  const versionLabel=$('gateway-version');
-  if(versionLabel) versionLabel.textContent=info.firmwareVersion?`Gateway v${info.firmwareVersion}`:'Gateway';
   const app=info.app||{}, fs=info.filesystem||{}, chip=info.chip||{}, nvs=info.nvs||{};
   const progress=(used,total)=>Number(total)>0?`<progress max="${Number(total)}" value="${Math.min(Number(used)||0,Number(total))}"></progress>`:'';
   const items=[

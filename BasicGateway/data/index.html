@@ -5,30 +5,28 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.38">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.39">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.38&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.39&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
 </head>
 <body>
   <header>
-    <div><h1><a id="gateway-home" href="#home">Hermesh</a></h1><small id="gateway-version">Gateway</small></div>
-    <div class="header-right">
-      <div class="connection-area">
-        <div id="connection" class="connection"><span class="status-dot"></span><span id="connection-label">Verbinden…</span></div>
-        <div id="data-status" role="status" hidden>Nodegegevens zijn tijdelijk niet actueel. Bediening is gepauzeerd.</div>
-        <div id="gateway-feedback" role="status" aria-live="polite" aria-atomic="true"></div>
-      </div>
-      <div class="clock"><strong id="clock"></strong><small id="date"></small></div>
-      <a class="settings-link" href="#settings" aria-label="Instellingen" title="Instellingen">⚙</a>
+    <div class="header-brand">
+      <h1><a id="gateway-home" href="#home">Hermesh</a></h1>
+      <div id="connection" class="connection"><span class="status-dot"></span><span id="connection-label">Verbinden…</span></div>
+      <div class="header-datetime"><strong id="clock"></strong><small id="date"></small></div>
+      <div id="data-status" role="status" hidden>Nodegegevens zijn tijdelijk niet actueel. Bediening is gepauzeerd.</div>
+      <div id="gateway-feedback" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
+    <a class="settings-link" href="#settings" aria-label="Instellingen" title="Instellingen">⚙</a>
   </header>
   <main>
     <div id="notice" role="status" hidden></div>
@@ -189,8 +187,8 @@
               <small id="photo-status" role="status">De foto blijft op dit toestel.</small>
             </div>
             <div class="appearance-nav-options">
-              <label><input id="setting-show-shutters" type="checkbox" checked> Rolluiken op dashboard</label>
-              <label><input id="setting-show-camera" type="checkbox" checked> Camera op dashboard</label>
+              <label><span>Rolluiken op dashboard</span><input id="setting-show-shutters" type="checkbox" checked></label>
+              <label><span>Camera op dashboard</span><input id="setting-show-camera" type="checkbox" checked></label>
             </div>
             <label class="transparency-setting" for="setting-transparency">
               <span>Kaarttransparantie <output id="transparency-value" for="setting-transparency">0%</output></span>
@@ -333,6 +331,6 @@
     <div id="signal-game-grid" class="signal-game-grid"></div>
     <button type="button" id="signal-game-start">Opnieuw spelen</button>
   </dialog>
-  <script src="/app.js?v=0.1.38"></script>
+  <script src="/app.js?v=0.1.39"></script>
 </body>
 </html>

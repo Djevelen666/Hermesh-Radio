@@ -58,7 +58,7 @@ op de gateway toont per node de meetinterval, laatste samplenummer en leeftijd
 van de laatste sensormeting. De nodefirmware moet afzonderlijk worden geüpload;
 een gatewayupdate werkt de Uno niet bij.
 
-## Webinterface 0.1.27
+## Webinterface 0.1.28
 
 De HTTPS-proxy verwerkt TLS-handshakes achter elkaar omdat gelijktijdige
 handshakes op de ESP32-S3 onvoldoende aaneengesloten geheugen overlieten.
@@ -71,3 +71,7 @@ Uitnodigings-QR-codes bevatten nu ook het gatewayadres. De Android-app 0.1.21
 controleert het gatewaycertificaat op dat adres voordat hij de uitnodiging
 opent. Tijdens automatisch koppelen toont `/join` een voortgangsmelding;
 het handmatige codeveld verschijnt alleen als de uitnodiging mislukt.
+De beheerpagina controleert zolang een uitnodiging in beeld is of de code nog
+geldig is. Na gebruik of verlopen verdwijnt de QR-code. Uiterlijkopties staan
+ook op schermen van 360 CSS-pixels in twee kolommen en Afmelden heeft een
+rode rand; de bestaande bevestiging van vijf seconden blijft gelden.

@@ -11,9 +11,9 @@
 #ifdef HERMESH_TLS_MIGRATION
 #define HERMESH_GATEWAY_VERSION "0.1.13"
 #else
-#define HERMESH_GATEWAY_VERSION "0.1.24"
+#define HERMESH_GATEWAY_VERSION "0.1.25"
 #endif
-#define HERMESH_WEB_VERSION "0.1.27"
+#define HERMESH_WEB_VERSION "0.1.28"
 class HMWeb {
 public:
   bool begin(HMGateway& gateway,fs::FS& filesystem,bool radioReady=true,HMUpdateManager* updates=nullptr);

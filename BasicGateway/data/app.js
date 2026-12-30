@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.27';
+const WEB_UI_VERSION = '0.1.28';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -364,6 +364,29 @@ async function loadBrowserAccess() {
     $('install-reset-panel').hidden=true;
   }
 }
+let activeInviteCode=null, inviteStatusBusy=false, inviteExpiresAt=0;
+function closeAccessInvite(message) {
+  activeInviteCode=null;
+  inviteExpiresAt=0;
+  $('access-invite').hidden=true;
+  $('access-qr').replaceChildren();
+  $('access-invite-link').value='';
+  if(message) notice(message);
+}
+async function checkAccessInvite() {
+  const code=activeInviteCode;
+  if(!code || inviteStatusBusy || document.hidden || location.hash!=='#manage') return;
+  if(Date.now()>=inviteExpiresAt) { closeAccessInvite('Uitnodiging verlopen.'); return; }
+  inviteStatusBusy=true;
+  try {
+    const state=await request('/api/access/invite/status',{code},5000);
+    if(activeInviteCode===code && state.pending===false) {
+      closeAccessInvite('Uitnodiging gebruikt of verlopen.');
+      await loadBrowserAccess();
+    }
+  } catch(_) { /* Controleer opnieuw zodra de gateway reageert. */ }
+  finally { inviteStatusBusy=false; }
+}
 $('access-create').addEventListener('click',async()=>{
   const name=$('access-name').value.trim(); if(!name)return;
   try {
@@ -377,9 +400,14 @@ $('access-create').addEventListener('click',async()=>{
     $('access-invite-link').value=link;
     $('access-token').textContent='Eenmalige uitnodiging voor '+name+' · geldig gedurende 15 minuten';
     $('access-invite').hidden=false;
+    activeInviteCode=result.code;
+    inviteExpiresAt=Date.now()+Number(result.expiresIn||900)*1000;
     $('access-name').value=''; await loadBrowserAccess();
   } catch(_) {notice('Uitnodiging aanmaken mislukt.',true);}
 });
+setInterval(checkAccessInvite,3000);
+window.addEventListener('hashchange',checkAccessInvite);
+document.addEventListener('visibilitychange',checkAccessInvite);
 let qrLibraryLoad;
 function loadQrLibrary() {
   if(typeof qrcode==='function') return Promise.resolve();
@@ -1317,6 +1345,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.25':['De beheerpagina kan zien wanneer een uitnodiging is gebruikt of verlopen, zodat de QR-code verdwijnt.'],
     '0.1.24':['Een gescande uitnodiging toont een koppelstatus in plaats van het handmatige codescherm.'],
     '0.1.23':['HTTPS geeft afgeronde verbindingen eerder vrij, zodat webbestanden bij het openen meer ruimte krijgen.'],
     '0.1.22':['Reolink-camera kan lokaal worden gekoppeld; beelden worden alleen op de camerapagina opgehaald.','Temperatuurgeschiedenis gebruikt de werkelijke meettijd van een ontvangen sample.'],
@@ -1333,6 +1362,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.28':['Een gebruikte uitnodigings-QR verdwijnt automatisch uit Beheer.','Uiterlijkopties blijven op een 360-pixel scherm in twee kolommen staan.','Afmelden heeft een rode rand.'],
     '0.1.27':['Uitnodigings-QR-codes bevatten het gatewayadres zodat de app sneller kan koppelen.'],
     '0.1.26':['Een gemist stylesheet wordt automatisch opnieuw geladen.','Temperatuur en luchtvochtigheid worden als vloeiende lijnen getekend; onderbrekingen blijven zichtbaar.'],
     '0.1.25':['Dashboard start met minder gelijktijdige HTTPS-verzoeken.','Vijf navigatieknoppen kunnen per toestel met lang indrukken worden verplaatst.','Een Reolink-camera heeft een eigen pagina met instellingen en beeld.'],

@@ -224,6 +224,19 @@ void HMWebAccess::routes(WebServer& s) {
     s.send(200,"application/json",String("{\"token\":\"")+token+"\"}");memset(token,0,sizeof(token));
   });
   s.on("/api/access/invite",HTTP_POST,[this,&s](){ createInvite(s); });
+  s.on("/api/access/invite/status",HTTP_POST,[this,&s](){
+    String code=s.arg("code");
+    if(code.length()!=24){s.send(400,"application/json","{\"error\":\"Invalid code\"}");return;}
+    for(size_t i=0;i<code.length();i++) if(!isxdigit((unsigned char)code[i])) {
+      s.send(400,"application/json","{\"error\":\"Invalid code\"}");return;
+    }
+    String hash=hashToken(code); bool pending=false; const uint32_t now=millis();
+    if(hex64(hash)) for(int i=0;i<7;i++) {
+      if(invites[i].active && (int32_t)(now-invites[i].expiresAt)>=0) invites[i]=Invite();
+      if(invites[i].active && equalHash(hash.c_str(),invites[i].hash)) pending=true;
+    }
+    s.send(200,"application/json",pending?"{\"pending\":true}":"{\"pending\":false}");
+  });
   s.on("/api/access/redeem",HTTP_POST,[this,&s](){ redeemInvite(s); });
   s.on("/api/access/revoke",HTTP_POST,[this,&s](){
     String text=s.arg("id");if(text.length()!=1 || text[0]<'1' || text[0]>'7'){s.send(400,"text/plain","Invalid id");return;}

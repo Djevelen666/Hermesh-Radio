@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.36';
+const WEB_UI_VERSION = '0.1.37';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -384,10 +384,13 @@ async function request(path, values, timeoutMs=18000) {
     return await response.json();
   } finally { clearTimeout(timer); }
 }
+let accessRetryTimer=0,accessRetryDelay=3000;
 async function loadBrowserAccess() {
   try {
     const data=await request('/api/access');
+    clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
     isAdmin=true;
+    $('manage-access-note').hidden=true;
     $('shutters-config-panel').hidden=false;
     $('camera-settings-open').hidden=false;
     if(location.hash==='#shutters') loadShuttersConfig();
@@ -411,11 +414,27 @@ async function loadBrowserAccess() {
       }
       $('access-list').append(row);
     }
-  } catch(_) {
-    isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true; $('access-panel').hidden=true; $('ota-panel').hidden=true;
-    $('remote-update-panel').hidden=true;
-    $('updates-access-note').hidden=false;
-    $('install-reset-panel').hidden=true;
+  } catch(error) {
+    if(error.message==='HTTP 401' || error.message==='HTTP 403') {
+      clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
+      isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true;
+      $('access-panel').hidden=true; $('ota-panel').hidden=true; $('remote-update-panel').hidden=true;
+      $('updates-access-note').textContent='Dit toestel heeft geen beheerderstoegang. Meld je aan als hoofdbeheerder.';
+      $('updates-access-note').hidden=false;$('install-reset-panel').hidden=true;
+      $('manage-access-note').textContent='Dit toestel heeft momenteel geen hoofdbeheerderstoegang. Controleer de aanmelding.';
+      $('manage-access-note').hidden=false;
+      return;
+    }
+    if(!isAdmin) {
+      $('updates-access-note').textContent='Beheertoegang controleren…';
+      $('updates-access-note').hidden=false;
+      $('manage-access-note').textContent='Beheertoegang controleren…';
+      $('manage-access-note').hidden=false;
+    }
+    if(!accessRetryTimer) {
+      accessRetryTimer=setTimeout(()=>{accessRetryTimer=0;loadBrowserAccess();},accessRetryDelay);
+      accessRetryDelay=Math.min(accessRetryDelay*2,30000);
+    }
   }
 }
 let activeInviteCode=null, inviteStatusBusy=false, inviteExpiresAt=0;
@@ -1561,6 +1580,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.37':['Beheertoegang wordt na een tijdelijke verbindingsfout opnieuw gecontroleerd.','Beheer toont duidelijk wanneer dit toestel geen hoofdbeheerder is.'],
     '0.1.36':['De fotoachtergrond opent de galerij rechtstreeks vanuit de Android-app.'],
     '0.1.35':['Weergave bevat nieuwe achtergrond- en transparantieopties, plus dashboardknoppen per toestel.','De I²C-kaart sluit aan op de input- en outputkaarten.','De gatewaynaam staat bij Systeem en logs.'],
     '0.1.34':['App-updates staan bij Systeem en logs → Updates.','App delen heeft twee gelijke knoppen, een bevestiging bij kopiëren en een QR-kaart die sluit bij aanraken.','Afmelden en installatie verwijderen staan samen in één beheerkaart.'],

@@ -58,7 +58,7 @@ op de gateway toont per node de meetinterval, laatste samplenummer en leeftijd
 van de laatste sensormeting. De nodefirmware moet afzonderlijk worden geüpload;
 een gatewayupdate werkt de Uno niet bij.
 
-## Webinterface 0.1.26
+## Webinterface 0.1.27
 
 De HTTPS-proxy verwerkt TLS-handshakes achter elkaar omdat gelijktijdige
 handshakes op de ESP32-S3 onvoldoende aaneengesloten geheugen overlieten.
@@ -66,3 +66,8 @@ Afgeronde verbindingen worden eerder vrijgegeven. Als het stylesheet toch
 een keer niet aankomt, probeert de pagina het opnieuw te laden. De klimaatgrafiek
 toont temperatuur en luchtvochtigheid als vloeiende lijnen; een langere
 meetonderbreking blijft als onderbreking in de lijn zichtbaar.
+
+Uitnodigings-QR-codes bevatten nu ook het gatewayadres. De Android-app 0.1.21
+controleert het gatewaycertificaat op dat adres voordat hij de uitnodiging
+opent. Tijdens automatisch koppelen toont `/join` een voortgangsmelding;
+het handmatige codeveld verschijnt alleen als de uitnodiging mislukt.

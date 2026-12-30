@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.26';
+const WEB_UI_VERSION = '0.1.27';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -370,7 +370,9 @@ $('access-create').addEventListener('click',async()=>{
     await loadQrLibrary();
     const result=await request('/api/access/invite',{name});
     const link=location.origin+'/join#invite='+encodeURIComponent(result.code);
-    const qr=qrcode(0,'M'); qr.addData('hermesh://invite?code='+encodeURIComponent(result.code),'Byte'); qr.make();
+    const qr=qrcode(0,'M');
+    qr.addData('hermesh://invite?code='+encodeURIComponent(result.code)+'&gateway='+encodeURIComponent(location.origin),'Byte');
+    qr.make();
     $('access-qr').innerHTML=qr.createSvgTag(5,4);
     $('access-invite-link').value=link;
     $('access-token').textContent='Eenmalige uitnodiging voor '+name+' · geldig gedurende 15 minuten';
@@ -1315,6 +1317,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.24':['Een gescande uitnodiging toont een koppelstatus in plaats van het handmatige codescherm.'],
     '0.1.23':['HTTPS geeft afgeronde verbindingen eerder vrij, zodat webbestanden bij het openen meer ruimte krijgen.'],
     '0.1.22':['Reolink-camera kan lokaal worden gekoppeld; beelden worden alleen op de camerapagina opgehaald.','Temperatuurgeschiedenis gebruikt de werkelijke meettijd van een ontvangen sample.'],
     '0.1.21':['Zoeken naar nodes kan direct worden geannuleerd.'],
@@ -1330,6 +1333,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.27':['Uitnodigings-QR-codes bevatten het gatewayadres zodat de app sneller kan koppelen.'],
     '0.1.26':['Een gemist stylesheet wordt automatisch opnieuw geladen.','Temperatuur en luchtvochtigheid worden als vloeiende lijnen getekend; onderbrekingen blijven zichtbaar.'],
     '0.1.25':['Dashboard start met minder gelijktijdige HTTPS-verzoeken.','Vijf navigatieknoppen kunnen per toestel met lang indrukken worden verplaatst.','Een Reolink-camera heeft een eigen pagina met instellingen en beeld.'],
     '0.1.24':['Favorietenkaart gebruikt hetzelfde transparante kaartmenu als de andere kaarten.','De gatewaystatus krijgt bij het openen voorrang en reageert sneller op een trage verbinding.','Koppelverzoeken staan in de zoekkaart en het zoeken kan worden geannuleerd.'],
@@ -1345,6 +1349,7 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.21':['De QR-scanner draait mee met een rechtop gehouden telefoon.','Na scannen controleert de app direct het gatewayadres uit de QR-code.'],
     '0.1.20':['De ontbrekende AndroidX-bibliotheek voor de QR-camera is aan de APK toegevoegd.'],
     '0.1.19':['De QR-scanner opent zonder de Android-vlag die terugkeer met scanresultaat blokkeerde.','De app vraagt eerst cameratoegang en toont een melding als openen mislukt.','Bij het openen van de scanner pauzeert de app zonder onnodige WebView-cookieopslag.'],
     '0.1.18':['Uitnodigingen kunnen rechtstreeks met de camera in de Hermesh-app worden gescand.'],

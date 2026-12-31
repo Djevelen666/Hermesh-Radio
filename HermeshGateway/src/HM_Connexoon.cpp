@@ -14,6 +14,9 @@ constexpr char API_PATH[]="/enduser-mobile-web/1/enduserAPI";
 constexpr size_t MAX_DEVICE_RESPONSE=2*1024*1024;
 constexpr size_t MAX_COMMAND_RESPONSE=32*1024;
 constexpr uint32_t REFRESH_MS=60000;
+constexpr uint32_t COMMAND_REFRESH_DELAY_MS=8000;
+constexpr uint32_t FAILED_REFRESH_RETRY_MS=10000;
+constexpr uint32_t CACHED_DEVICES_MS=120000;
 
 struct HttpBody {
   explicit HttpBody(size_t maximum):limit(maximum) {}
@@ -108,14 +111,17 @@ bool request(const String& ip,const String& pin,const String& token,
     if(answer.overflow) { error="Somfy-antwoord groter dan 2 MB"; return false; }
     if(answer.noMemory) { error="Onvoldoende geheugen voor Somfy-antwoord"; return false; }
     if(result==ESP_ERR_HTTP_CONNECT) {
-      Serial.printf("Connexoon HTTPS-connect faalt: poging=%u socket=%d tls=%d flags=0x%X wifi=%d rssi=%d\n",
-        (unsigned)(attempt+1),socketError,tlsError,tlsFlags,(int)WiFi.status(),WiFi.RSSI());
+      Serial.printf("Connexoon HTTPS-connect faalt: poging=%u socket=%d tls=%d flags=0x%X wifi=%d rssi=%d vrij=%u grootste=%u\n",
+        (unsigned)(attempt+1),socketError,tlsError,tlsFlags,(int)WiFi.status(),WiFi.RSSI(),
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
       if(tlsFlags) { error="Connexoon TLS-certificaat ongeldig"; return false; }
       // CONNECT faalt voordat een POST-body verstuurd wordt; één retry dupliceert geen rolluikopdracht.
       if(attempt==0) {
         answer.length=0;
         if(answer.text) answer.text[0]='\0';
-        delay(350);
+        // 0x7F00: TLS-geheugen tekort. Geef de inkomende HTTPS-sessie tijd om te sluiten.
+        delay(tlsError==0x7F00?1500:350);
         continue;
       }
       error="Connexoon HTTPS-verbinding mislukt";
@@ -187,6 +193,7 @@ bool HMConnexoon::configure(const String& ip,const String& pin,const String& tok
   _config=next;
   _ready=false;
   _count=0;
+  _lastSync=0;
   _error="";
   _lastCommandError="";
   _lastCommandErrorMs=0;
@@ -299,6 +306,7 @@ void HMConnexoon::taskEntry(void* context) { static_cast<HMConnexoon*>(context)-
 
 void HMConnexoon::run() {
   uint32_t lastAttempt=0;
+  uint32_t nextRefreshAt=0;
   for(;;) {
     Command command;
     if(xQueueReceive(_commands,&command,pdMS_TO_TICKS(250))==pdTRUE) {
@@ -312,15 +320,19 @@ void HMConnexoon::run() {
       _lastCommandErrorMs=ok?0:millis();
       _refreshRequested=true;
       xSemaphoreGive(_lock);
+      nextRefreshAt=millis()+COMMAND_REFRESH_DELAY_MS;
     }
     xSemaphoreTake(_lock,portMAX_DELAY);
     Config config=_config;
     bool refresh=_refreshRequested;
     bool diagnostic=_diagnosticRequested;
     bool due=(uint32_t)(millis()-lastAttempt)>=REFRESH_MS;
-    if(config.token.length() && (refresh || due)) { _refreshRequested=false; _diagnosticRequested=false; }
+    bool canRefresh=!nextRefreshAt || (int32_t)(millis()-nextRefreshAt)>=0;
+    if(config.token.length() && (refresh || due) && canRefresh) {
+      _refreshRequested=false; _diagnosticRequested=false;
+    }
     xSemaphoreGive(_lock);
-    if(!config.token.length() || (!refresh && !due)) continue;
+    if(!config.token.length() || (!refresh && !due) || !canRefresh) continue;
     lastAttempt=millis();
     Shutter found[MAX_SHUTTERS];
     uint8_t count=0;
@@ -336,12 +348,17 @@ void HMConnexoon::run() {
     xSemaphoreTake(_lock,portMAX_DELAY);
     // A changed configuration must never be overwritten by an in-flight reply.
     if(config.ip==_config.ip && config.pin==_config.pin && config.token==_config.token) {
-      _ready=ok;
+      // Een enkele HTTPS-fout mag de laatst bekende rolluiken niet direct blokkeren.
+      _ready=ok || (_lastSync && (uint32_t)(millis()-_lastSync)<CACHED_DEVICES_MS);
       _error=ok?"":error;
       if(ok) {
         _count=count;
         for(uint8_t i=0;i<count;i++) _shutters[i]=found[i];
         _lastSync=millis();
+      }
+      else {
+        _refreshRequested=true;
+        nextRefreshAt=millis()+FAILED_REFRESH_RETRY_MS;
       }
     }
     xSemaphoreGive(_lock);

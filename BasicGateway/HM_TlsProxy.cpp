@@ -41,7 +41,9 @@ static void tlsWorker(void* arg) {
     if(local>=0 && connect(local,(sockaddr*)&dest,sizeof(dest))==0) {
       uint32_t last=millis(); bool ok=true, responseStarted=false;int sent=0;
       while(sent<first) {int w=send(local,buf+sent,first-sent,0);if(w<=0){ok=false;break;}sent+=w;}
-      while(ok && (uint32_t)(millis()-last)<(responseStarted?2500UL:15000UL)) {
+      // Sluit een afgehandelde browseraanvraag snel zodat een uitgaande Somfy-TLS-sessie
+      // niet tegelijk met de nog openstaande inkomende TLS-buffers geheugen vraagt.
+      while(ok && (uint32_t)(millis()-last)<(responseStarted?700UL:15000UL)) {
         fd_set readfds; FD_ZERO(&readfds); FD_SET(fd,&readfds); FD_SET(local,&readfds);
         timeval tv={0,100000};
         int ready=select(max(fd,local)+1,&readfds,nullptr,nullptr,&tv);

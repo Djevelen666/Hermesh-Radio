@@ -2,9 +2,9 @@
 
 [Download de volledige APK](https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk) voor een nieuwe installatie of update.
 
-Huidige versie: **0.1.24**. SHA-256 van `Hermesh.apk`:
+Huidige versie: **0.1.25**. SHA-256 van `Hermesh.apk`:
 
-`C2C82744CF9E7C8D25321C5FE32A10BC78B931FED96D69CF38E5BA7B8CB77E6E`
+`2F5F8175807B73024BFD30B5CCBA36B206F1CEAE1D8500AE6434520D27DD7081`
 
 Installeer de APK op Android. Voor toegang tot een gateway maakt de beheerder
 daarna onder **Beheer → Toegang per browser** een eenmalige uitnodiging aan.

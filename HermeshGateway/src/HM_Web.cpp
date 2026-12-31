@@ -85,11 +85,95 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   loadSettings();
   _installationId=HMInstall::identity(filesystem);
   _daily.begin(filesystem);
+  if(!_connexoon.begin(filesystem)) { Serial.println(F("Connexoon-taak kon niet starten")); return false; }
+  _cameraReady=_camera.begin(filesystem);
+  if(!_cameraReady) Serial.println(F("Camerataak kon niet starten; gateway blijft beschikbaar"));
   if(filesystem.exists("/hm_push.cfg")) filesystem.remove("/hm_push.cfg");
   if(filesystem.exists("/hm_push.bak")) filesystem.remove("/hm_push.bak");
   if(filesystem.exists("/hm_push.tmp")) filesystem.remove("/hm_push.tmp");
   _server.on("/api/settings", HTTP_GET, [this](){ sendSettings(); });
   _server.on("/api/settings", HTTP_POST, [this](){ saveSettings(); });
+  _server.on("/api/camera/status",HTTP_GET,[this](){
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _server.send(200,"application/json",_camera.statusJson());
+  });
+  _server.on("/api/camera/config",HTTP_GET,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _server.send(200,"application/json",_camera.configJson());
+  });
+  _server.on("/api/camera/config",HTTP_POST,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    String error;
+    if(!_camera.configure(_server.arg("name"),_server.arg("ip"),_server.arg("user"),_server.arg("password"),error)) {
+      _server.send(400,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;
+    }
+    log("Camera-instellingen bijgewerkt");
+    _server.send(200,"application/json",_camera.configJson());
+  });
+  _server.on("/api/camera/remove",HTTP_POST,[this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    String error;
+    if(!_camera.remove(error)) {_server.send(500,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;}
+    log("Camera verwijderd");_server.send(200,"application/json","{\"ok\":true}");
+  });
+  _server.on("/api/camera/view",HTTP_POST,[this](){
+    if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
+    _camera.view();_server.send(200,"application/json",_camera.statusJson());
+  });
+  _server.on("/api/camera/snapshot",HTTP_GET,[this](){
+    if(!_cameraReady){_server.send(503,"text/plain","Camera niet beschikbaar");return;}
+    const uint8_t* image=nullptr;size_t size=0;
+    if(!_camera.lockSnapshot(image,size)) {_server.send(404,"text/plain","Nog geen camerabeeld");return;}
+    _server.sendHeader("Cache-Control","no-store");
+    _server.setContentLength(size);
+    _server.send(200,"image/jpeg","");
+    size_t sent=0;
+    while(sent<size) {
+      const size_t count=_server.client().write(image+sent,min(size-sent,(size_t)1024));
+      if(!count) break;
+      sent+=count;
+    }
+    _camera.unlockSnapshot();
+  });
+  _server.on("/api/connexoon/config", HTTP_GET, [this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    _server.send(200,"application/json",_connexoon.statusJson());
+  });
+  _server.on("/api/connexoon/config", HTTP_POST, [this](){
+    if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
+    String error;
+    if(!_connexoon.configure(_server.arg("ip"),_server.arg("pin"),_server.arg("token"),error)) {
+      _server.send(400,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;
+    }
+    log("Connexoon-instellingen bijgewerkt");
+    _server.send(200,"application/json",_connexoon.statusJson());
+  });
+  _server.on("/api/connexoon/devices", HTTP_GET, [this](){
+    _server.send(200,"application/json",_connexoon.devicesJson());
+  });
+  _server.on("/api/connexoon/detect", HTTP_POST, [this](){
+    bool ok=_connexoon.requestRefresh();
+    _server.send(ok?202:409,"application/json",ok?"{\"ok\":true}":"{\"error\":\"Stel eerst de Connexoon in\"}");
+  });
+  _server.on("/api/connexoon/command", HTTP_POST, [this](){
+    String positionText=_server.arg("position");
+    if(positionText.length()>3 || (_server.arg("action")=="position" && !positionText.length())) {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige positie\"}");return;
+    }
+    for(size_t i=0;i<positionText.length();i++) if(!isdigit((unsigned char)positionText[i])) {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige positie\"}");return;
+    }
+    String error;
+    String slowText=_server.arg("slow");
+    if(slowText.length() && slowText!="1") {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige snelheidskeuze\"}");return;
+    }
+    bool ok=_connexoon.queueCommand(_server.arg("url"),_server.arg("action"),positionText.toInt(),slowText=="1",error);
+    _server.send(ok?202:409,"application/json",ok?"{\"queued\":true}":String("{\"error\":\"")+jsonSafe(error)+"\"}");
+  });
   _server.on("/api/dashboard/layout", HTTP_GET, [this](){ sendDashboardLayout(); });
   _server.on("/api/dashboard/layout", HTTP_POST, [this](){ saveDashboardLayout(); });
   _server.on("/api/status", HTTP_GET, [this](){ sendStatus(); });
@@ -136,6 +220,7 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   _server.on("/api/thermostat/delete", HTTP_POST, [this](){ deleteThermostat(); });
   _server.on("/api/pending", HTTP_GET, [this](){ sendPending(); });
   _server.on("/api/pair/search", HTTP_POST, [this](){ startPairSearch(); });
+  _server.on("/api/pair/cancel", HTTP_POST, [this](){ cancelPairSearch(); });
   _server.on("/api/logs", HTTP_GET, [this](){ sendLogs(); });
   _server.on("/api/pair/approve", HTTP_POST, [this](){ approve(); });
   _server.on("/api/pair/reject", HTTP_POST, [this](){ reject(); });
@@ -144,6 +229,7 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   _server.on("/api/node/i2c", HTTP_POST, [this](){ configureI2C(); });
   _server.on("/api/node/i2c/scan", HTTP_POST, [this](){ scanI2C(); });
   _server.on("/api/node/aht-interval", HTTP_POST, [this](){ setAhtInterval(); });
+  _server.on("/api/node/sensor-name", HTTP_POST, [this](){ setSensorName(); });
   _server.on("/api/node/favorite", HTTP_POST, [this](){ setFavorite(); });
   _server.on("/api/node/name", HTTP_POST, [this](){ setName(); });
   _server.on("/api/node/mode", HTTP_POST, [this](){ setOutputMode(); });
@@ -488,7 +574,13 @@ void HMWeb::sendNodes() {
     for(uint8_t j=0;j<8;++j){if(j)json+=",";json+="\""+jsonSafe(String(n.ioNames[j]))+"\"";}
     json+="],\"analog\":[";for(uint8_t j=0;j<4;++j){if(j)json+=",";json+=String(n.analogValues[j]);}
     json+="],\"i2cAddresses\":[";for(uint8_t j=0;j<n.i2cCount;++j){if(j)json+=",";json+=String(n.i2cAddresses[j]);}
-    json+="],\"name\":\""+jsonSafe(String(n.name))+"\",\"ageMs\":"+(n.lastSeen?String((uint32_t)(millis()-n.lastSeen)):String("null"));
+    json+="],\"sensorNames\":{";
+    for(uint8_t j=0;j<n.sensorNameCount;++j) {
+      if(j) json+=',';
+      json+="\"";json+=String(n.sensorNames[j].address);json+="\"";
+      json+=":\""+jsonSafe(String(n.sensorNames[j].name))+"\"";
+    }
+    json+="},\"name\":\""+jsonSafe(String(n.name))+"\",\"ageMs\":"+(n.lastSeen?String((uint32_t)(millis()-n.lastSeen)):String("null"));
     json+=",\"i2cFlags\":"+(n.i2cDiagnostics?String(n.i2cFlags):String("null"));
     json+=",\"supportsI2cScan\":"; json+=n.supportsI2cScan?"true":"false";
     json+=",\"i2cScanState\":"+String(n.i2cScanState);
@@ -665,6 +757,12 @@ void HMWeb::startPairSearch() {
   _server.send(ok?200:409,"application/json",ok?"{\"ok\":true,\"seconds\":60}":"{\"ok\":false}");
 }
 
+void HMWeb::cancelPairSearch() {
+  if(!_gateway) { _server.send(409,"application/json","{\"ok\":false}"); return; }
+  if(_gateway->cancelPairSearch()) log("Zoeken naar nodes geannuleerd");
+  _server.send(200,"application/json","{\"ok\":true}");
+}
+
 void HMWeb::approve() {
   if(!_gateway || !_server.hasArg("nodeId")) { _server.send(400,"text/plain","nodeId ontbreekt"); return; }
   uint32_t id=(uint32_t)strtoul(_server.arg("nodeId").c_str(),nullptr,10);
@@ -733,6 +831,22 @@ void HMWeb::setAhtInterval() {
   bool ok=_gateway->setAhtInterval(id,(uint16_t)seconds);
   log(String("AHT10 meetinterval node ")+id+(ok?" opgeslagen":" mislukt"));
   _server.send(ok?200:409,"application/json",ok?"{\"ok\":true,\"pending\":true}":"{\"ok\":false}");
+}
+void HMWeb::setSensorName() {
+  if(!_gateway || !_server.hasArg("nodeId") || !_server.hasArg("address") || !_server.hasArg("name")) {
+    _server.send(400,"application/json","{\"ok\":false}"); return;
+  }
+  String rawId=_server.arg("nodeId"),rawAddress=_server.arg("address");
+  char* idEnd=nullptr; char* addressEnd=nullptr;
+  unsigned long id=strtoul(rawId.c_str(),&idEnd,10);
+  unsigned long address=strtoul(rawAddress.c_str(),&addressEnd,10);
+  if(!rawId.length() || *idEnd || !id || !rawAddress.length() || *addressEnd ||
+     address<0x08 || address>0x77) {
+    _server.send(400,"application/json","{\"ok\":false}"); return;
+  }
+  bool ok=_gateway->setSensorName((uint32_t)id,(uint8_t)address,_server.arg("name"));
+  if(ok) log(String("Sensornaam node ")+id+" adres 0x"+String(address,HEX)+" opgeslagen");
+  _server.send(ok?200:409,"application/json",ok?"{\"ok\":true}":"{\"ok\":false}");
 }
 void HMWeb::setFavorite() {
   if(!_gateway||!_server.hasArg("nodeId")||!_server.hasArg("slot")||!_server.hasArg("favorite")) { _server.send(400,"application/json","{\"ok\":false}"); return; }

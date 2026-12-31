@@ -199,7 +199,7 @@ inline bool sendPacket(const uint8_t* data, size_t length) {
   static uint32_t lastRecovery=0;
   if(state.failures>=3 && (uint32_t)(millis()-lastRecovery)>=10000UL) {
     lastRecovery=millis();
-    Serial.println(F("Radio: herinitialisatie na verzendfouten"));
+    Serial.println(F("RF: TX herstel"));
     if(!begin(state.ss,state.reset,state.dio0)) return false;
   }
   bool ok=false;uint8_t reason=1;
@@ -282,7 +282,7 @@ inline int receivePacket(uint8_t* data,size_t capacity) {
       bool restored=restoreModemConfig(state.ss);
       resumeReceive(state.ss);
       if(!restored)version=0;
-      Serial.print(restored ? F("Radio: modeminstellingen hersteld ") : F("Radio: modemherstel mislukt "));
+      Serial.print(restored ? F("RF modem hersteld ") : F("RF modem fout "));
       Serial.print(c1,HEX);Serial.print('/');Serial.println(c2,HEX);
     }
 #endif
@@ -292,7 +292,7 @@ inline int receivePacket(uint8_t* data,size_t capacity) {
     if(badChecks>=3 &&
        (uint32_t)(now-lastRecovery)>=5000UL) {
       lastRecovery=now;
-      Serial.print(configFault ? F("Radio: linkinstellingen herstellen, versie=") : F("Radio: SPI of ontvangstmodus herstellen, versie="));
+      Serial.print(configFault ? F("RF link herstel ver=") : F("RF SPI/RX herstel ver="));
       Serial.print(version,HEX);Serial.print(F(" mode="));Serial.println(mode,HEX);
       begin(state.ss,state.reset,state.dio0);
       badChecks=0;

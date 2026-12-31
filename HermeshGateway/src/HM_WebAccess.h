@@ -10,6 +10,9 @@ public:
   int authenticatedDevice(WebServer& server) { return identify(server); }
   bool activeDevice(uint8_t id) const { return id<8 && entries[id].active; }
   void routes(WebServer& server);
+  // Physical USB recovery: rotate only the owner credential, keeping all
+  // other browsers and installation data intact.
+  bool rotateAdminFromUsb(String& newToken);
 private:
   struct Entry { char name[25]={0}; char hash[65]={0}; bool active=false; };
   struct Invite { char name[25]={0}; char hash[65]={0}; uint32_t expiresAt=0; bool active=false; };

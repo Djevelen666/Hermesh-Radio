@@ -9,10 +9,12 @@ static const char LOGIN_PAGE[] PROGMEM=R"HTML(
 <!doctype html><html lang="nl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hermesh aanmelden</title>
-<style>body{font:16px system-ui;background:#101820;color:#e8eef2;max-width:420px;margin:12vh auto;padding:16px}input,button{box-sizing:border-box;font:inherit;padding:12px;width:100%;margin:8px 0;border-radius:8px}button{background:#2459a6;color:white;border:0}p{color:#cbd5e1}</style>
-<h1>Hermesh aanmelden</h1><p>Gebruik je persoonlijke toegangscode of open een uitnodiging.</p>
+<style>body{font:16px system-ui;background:#101820;color:#e8eef2;max-width:420px;margin:12vh auto;padding:16px}input,button{box-sizing:border-box;font:inherit;padding:12px;width:100%;margin:8px 0;border-radius:8px}button{background:#2459a6;color:white;border:0}p{color:#cbd5e1}a{color:#9bc4ff}.invite-pending #login,.invite-pending .login-help{display:none}html:not(.invite-pending) .invite-only{display:none}</style>
+<script>if(new URLSearchParams(location.hash.slice(1)).get('invite'))document.documentElement.classList.add('invite-pending');</script>
+<h1 class="login-help">Hermesh aanmelden</h1><h1 class="invite-only">Hermesh koppelen</h1><p class="login-help">Gebruik je persoonlijke toegangscode of open een uitnodiging.</p>
+<p class="invite-only" role="status">Uitnodiging verwerken… Je toestel wordt gekoppeld.</p>
 <form id="login"><label>Toegangscode<input id="token" type="password" required autocomplete="current-password"></label>
-<button>Open dashboard</button></form><p id="result" role="status"></p>
+<button>Open dashboard</button></form><p class="login-help"><a href="hermesh://scan-invite">Uitnodiging scannen met de Hermesh-app</a></p><p id="result" role="status"></p>
 <script>
 async function signIn(token){const r=await fetch('/api/login',{method:'POST',headers:{'X-Hermesh-Request':'1','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});if(!r.ok)throw Error(r.status===429?'Probeer het later opnieuw.':'Toegang geweigerd.');location.replace('/');}
 document.getElementById('login').addEventListener('submit',async e=>{
@@ -20,7 +22,7 @@ document.getElementById('login').addEventListener('submit',async e=>{
  try {await signIn(document.getElementById('token').value);
  }catch(err){result.textContent=err.message||'Verbinding mislukt.';}
 });
-async function acceptInvite(code){const result=document.getElementById('result');try{const r=await fetch('/api/access/redeem',{method:'POST',headers:{'X-Hermesh-Request':'1','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,name:'Nieuwe browser'})});if(!r.ok)throw Error('Uitnodiging is verlopen, al gebruikt of ongeldig.');const data=await r.json();await signIn(data.token);}catch(err){result.textContent=err.message||'Uitnodiging accepteren mislukt.';}}
+async function acceptInvite(code){const result=document.getElementById('result');try{const r=await fetch('/api/access/redeem',{method:'POST',headers:{'X-Hermesh-Request':'1','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,name:'Nieuwe browser'})});if(!r.ok)throw Error('Uitnodiging is verlopen, al gebruikt of ongeldig.');const data=await r.json();await signIn(data.token);}catch(err){document.documentElement.classList.remove('invite-pending');result.textContent=err.message||'Uitnodiging accepteren mislukt.';}}
 const invite=new URLSearchParams(location.hash.slice(1)).get('invite');if(invite){history.replaceState(null,'',location.pathname);acceptInvite(invite);}
 </script></html>)HTML";
 static const char CLAIM_PAGE[] PROGMEM=R"HTML(
@@ -89,6 +91,37 @@ bool HMWebAccess::begin(fs::FS& filesystem) {
   claimAvailable=!ownerClaimed;
   return claimAvailable || entries[0].active;
 }
+
+bool HMWebAccess::rotateAdminFromUsb(String& newToken) {
+  newToken="";
+  if(!fs) return false;
+  uint8_t bytes[32];
+  esp_fill_random(bytes,sizeof(bytes));
+  const char* hex="0123456789abcdef";
+  char token[65];
+  for(int i=0;i<32;i++) { token[2*i]=hex[bytes[i]>>4]; token[2*i+1]=hex[bytes[i]&15]; }
+  token[64]=0;
+  memset(bytes,0,sizeof(bytes));
+  String hash=hashToken(token);
+  if(!hex64(hash)) { memset(token,0,sizeof(token)); return false; }
+  const Entry previous=entries[0];
+  const bool previousOwner=ownerClaimed, previousClaim=claimAvailable;
+  strlcpy(entries[0].name,"Beheerder",sizeof(entries[0].name));
+  hash.toCharArray(entries[0].hash,sizeof(entries[0].hash));
+  entries[0].active=true;
+  ownerClaimed=true;
+  claimAvailable=false;
+  if(!save()) {
+    entries[0]=previous;
+    ownerClaimed=previousOwner;
+    claimAvailable=previousClaim;
+    memset(token,0,sizeof(token));
+    return false;
+  }
+  newToken=token;
+  memset(token,0,sizeof(token));
+  return true;
+}
 int HMWebAccess::identify(WebServer& s) {
   String cookie=s.header("Cookie"); int pos=0;
   while(pos<(int)cookie.length()) {
@@ -122,6 +155,9 @@ bool HMWebAccess::gate(WebServer& s,Middleware::Callback next) {
   s.sendHeader("Strict-Transport-Security","max-age=31536000");
   if(s.client().remoteIP()!=IPAddress(127,0,0,1)) {s.send(403,"text/plain","Forbidden");return true;}
   if(s.method()==HTTP_POST && !sameOrigin(s)) {s.send(403,"text/plain","Forbidden");return true;}
+  // Deze bestanden bevatten alleen frontendcode. Laat een verlopen sessie de
+  // pagina opmaken en de gebruiker via /api/status naar /login sturen.
+  if(s.method()==HTTP_GET && (s.uri()=="/style.css" || s.uri()=="/app.js" || s.uri()=="/qrcode.js")) return next();
   if(claimAvailable && s.uri()=="/" && s.method()==HTTP_GET && identify(s)<0) {s.sendHeader("Location","/claim");s.send(303,"text/plain","");return true;}
   if((s.uri()=="/login" && s.method()==HTTP_GET) || (s.uri()=="/join" && s.method()==HTTP_GET) ||
      (s.uri()=="/api/login" && s.method()==HTTP_POST) ||
@@ -130,6 +166,8 @@ bool HMWebAccess::gate(WebServer& s,Middleware::Callback next) {
      (s.uri()=="/api/access/redeem" && s.method()==HTTP_POST)) return next();
   bool admin=s.uri()=="/update" || s.uri().startsWith("/api/web/") ||
     s.uri().startsWith("/api/ota") || s.uri().startsWith("/api/access") ||
+    s.uri()=="/api/camera/config" || s.uri()=="/api/camera/remove" ||
+    s.uri()=="/api/connexoon/config" ||
     s.uri().startsWith("/api/install/reset/") ||
     (s.uri().startsWith("/api/update/") && s.method()==HTTP_POST);
   if(!permitted(s,admin)) {
@@ -186,6 +224,19 @@ void HMWebAccess::routes(WebServer& s) {
     s.send(200,"application/json",String("{\"token\":\"")+token+"\"}");memset(token,0,sizeof(token));
   });
   s.on("/api/access/invite",HTTP_POST,[this,&s](){ createInvite(s); });
+  s.on("/api/access/invite/status",HTTP_POST,[this,&s](){
+    String code=s.arg("code");
+    if(code.length()!=24){s.send(400,"application/json","{\"error\":\"Invalid code\"}");return;}
+    for(size_t i=0;i<code.length();i++) if(!isxdigit((unsigned char)code[i])) {
+      s.send(400,"application/json","{\"error\":\"Invalid code\"}");return;
+    }
+    String hash=hashToken(code); bool pending=false; const uint32_t now=millis();
+    if(hex64(hash)) for(int i=0;i<7;i++) {
+      if(invites[i].active && (int32_t)(now-invites[i].expiresAt)>=0) invites[i]=Invite();
+      if(invites[i].active && equalHash(hash.c_str(),invites[i].hash)) pending=true;
+    }
+    s.send(200,"application/json",pending?"{\"pending\":true}":"{\"pending\":false}");
+  });
   s.on("/api/access/redeem",HTTP_POST,[this,&s](){ redeemInvite(s); });
   s.on("/api/access/revoke",HTTP_POST,[this,&s](){
     String text=s.arg("id");if(text.length()!=1 || text[0]<'1' || text[0]>'7'){s.send(400,"text/plain","Invalid id");return;}

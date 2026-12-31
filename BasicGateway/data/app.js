@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.18';
+const WEB_UI_VERSION = '0.1.46';
+const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
+const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
+const APP_FIRST_UPDATE_VERSION='0.1.23';
 const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d+)+)\b/)?.[1];
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
@@ -8,9 +11,11 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const bit = (mask, i) => !!(mask & (1 << i));
 let refreshing = false, acting = false, failures = 0, noticeTimer, nodesFresh = false;
 let gatewayFeedbackTimer;
-const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0};
+const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0,buttonTransparency:0,showShutters:true,showCamera:true};
 const appearanceKey='hermeshDeviceAppearanceV1';
+const backgroundImageKey='hermeshDeviceBackgroundImageV1';
 const dashboardKey='hermeshDeviceDashboardV1';
+const navOrderKey='hermeshDeviceNavOrderV1';
 const installationKey='hermeshInstallationId';
 const dailySeenKey='hermeshDailyReportSeen';
 let dailySelected=0, dailyRequest=0;
@@ -18,11 +23,12 @@ let gatewaySettings={gatewayName:'Hermesh',tempUnit:'C',...appearanceDefaults};
 let deviceAppearance=readPreference(appearanceKey);
 let settings={...gatewaySettings,...deviceAppearance}, lastNodes=[];
 let historyNode=null, historyHours=1, historyRequest=0, historyData=null;
+const historySelections={temperature:null,humidity:null};
 let dashboardLayout=[], dashboardReady=false, dashboardEditing=false, dashboardDirty=false;
 let dashboardDrag=null, dashboardLoading=false, legacyDashboard=null;
 let climateFavoriteBusy=false;
 let favoriteOrder=[];
-const pairSearch={starting:false,active:false,endAt:0,timer:0,revision:0};
+const pairSearch={starting:false,canceling:false,active:false,endAt:0,timer:0,revision:0};
 let dashboardGroups=[];
 const groupPending=new Map();
 let automationData=null, automationEditing=false, automationLoad=0, automationSignature='', managementPage='';
@@ -78,6 +84,12 @@ function watchCommands(nodes) {
 }
 let inlineSelectId=0;
 let isAdmin=false, latestSystemInfo=null, latestUpdateStatus=null;
+let shuttersConfigLoaded=false, shuttersLoading=false, shuttersData=null;
+let cameraStarted=false,cameraLoading=false;
+const shutterFavoriteKey='hermeshShutterFavoritesV1';
+const shutterOrderKey='hermeshShutterOrderV1';
+const shutterWidthsKey='hermeshShutterWidthsV1';
+const shutterSpeedKey='hermeshShutterSlowV1';
 // Alleen de stylingkeuzelijsten blijven als zwevende menu's werken.
 function placeMenuPanel(anchor, panel, preferredWidth, heightLimit) {
   const r=anchor.getBoundingClientRect();
@@ -201,8 +213,10 @@ new MutationObserver(records=>{
 }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','selected']});
 syncInlineSelects();
 const favoriteId=(node,slot)=>'io-'+node+'-'+slot;
+const shutterFavoriteId=url=>'shutter-'+encodeURIComponent(url);
 const isIoFavorite=id=>/^io-\d+-[0-7]$/.test(id);
 const isGroupFavorite=id=>/^group-\d+$/.test(id);
+const isShutterFavorite=id=>typeof id==='string' && id.startsWith('shutter-') && id.length>8;
 const isDashboardCard=id=>id==='favorites' || /^(climate-\d+|thermostat-[1-4])$/.test(id);
 const ioIsFavorite=(node,slot)=>favoriteOrder.includes(favoriteId(node,slot));
 function readPreference(key) {
@@ -213,7 +227,7 @@ function writePreference(key,value) {
 }
 function clearInstallationPreferences() {
   try {
-    for(const key of [appearanceKey,dashboardKey,installationKey,dailySeenKey,
+    for(const key of [appearanceKey,backgroundImageKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,shutterSpeedKey,
       'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
   } catch(_) {}
 }
@@ -225,15 +239,23 @@ function setAppearance(s) {
   const d=document.documentElement.dataset;
   d.theme=s.theme; d.accent=s.accent; d.density=s.density; d.corners=s.corners; d.cardStyle=s.cardStyle;
   d.background=s.background||'solid';
-  const transparency=Math.max(0,Math.min(60,Number(s.transparency)||0));
+  const transparency=Math.max(0,Math.min(90,Number(s.transparency)||0));
+  const buttonTransparency=Math.max(0,Math.min(80,Number(s.buttonTransparency)||0));
   document.documentElement.style.setProperty('--hm-card-opacity',(100-transparency)+'%');
+  document.documentElement.style.setProperty('--hm-button-opacity',(100-buttonTransparency)+'%');
+  document.documentElement.style.setProperty('--hm-background-image',s.background==='photo'?(localStorage.getItem(backgroundImageKey)||'none'):'none');
   $('transparency-value').textContent=transparency+'%';
+  $('button-transparency-value').textContent=buttonTransparency+'%';
   $('setting-transparency').setAttribute('aria-valuetext',transparency+' procent');
+  $('setting-button-transparency').setAttribute('aria-valuetext',buttonTransparency+' procent');
+  $('setting-photo-remove').disabled=!localStorage.getItem(backgroundImageKey);
 }
 function appearanceValues() {
   return {theme:$('setting-theme').value,accent:$('setting-accent').value,density:$('setting-density').value,
     corners:$('setting-corners').value,cardStyle:$('setting-cards').value,
-    background:$('setting-background').value,transparency:Number($('setting-transparency').value)};
+    background:$('setting-background').value,transparency:Number($('setting-transparency').value),
+    buttonTransparency:Number($('setting-button-transparency').value),
+    showShutters:$('setting-show-shutters').checked,showCamera:$('setting-show-camera').checked};
 }
 function displayPreferences(values) {
   return {
@@ -245,6 +267,7 @@ function applyDisplaySettings() {
   settings={...gatewaySettings,...displayPreferences(deviceAppearance || gatewaySettings)};
   $('gateway-home').textContent=settings.gatewayName;
   setAppearance(settings);
+  updateNavVisibility();
   syncInlineSelects();
   renderDashboard(lastNodes);
   if(thermostatData) renderThermostatList();
@@ -259,6 +282,9 @@ function syncAppearanceFields(values) {
   $('setting-cards').value=values.cardStyle;
   $('setting-background').value=values.background;
   $('setting-transparency').value=values.transparency;
+  $('setting-button-transparency').value=values.buttonTransparency??0;
+  $('setting-show-shutters').checked=values.showShutters!==false;
+  $('setting-show-camera').checked=values.showCamera!==false;
 }
 function applyGatewaySettings(s,syncName=false) {
   if(s.installationId) {
@@ -287,6 +313,44 @@ function saveDeviceAppearance() {
   applyDisplaySettings();
   $('appearance-save-status').textContent=saved?'Opgeslagen op dit toestel.':'Dit toestel kan het uiterlijk niet opslaan.';
 }
+function saveBackgroundImage(dataUrl) {
+  if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(dataUrl) || dataUrl.length>1800000) {
+    $('photo-status').textContent='Foto kon niet worden verwerkt.'; return;
+  }
+  try {
+    localStorage.setItem(backgroundImageKey,`url("${dataUrl}")`);
+    $('setting-background').value='photo';
+    saveDeviceAppearance();
+    $('photo-status').textContent='Foto opgeslagen op dit toestel.';
+  } catch(_) { $('photo-status').textContent='Te weinig opslagruimte voor deze foto.'; }
+}
+window.hermeshSetBackgroundImage=saveBackgroundImage;
+async function resizeBackgroundImage(file) {
+  if(!file || !file.type.startsWith('image/')) return;
+  const image=new Image(),url=URL.createObjectURL(file);
+  try {
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});
+    const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    saveBackgroundImage(canvas.toDataURL('image/jpeg',0.75));
+  } catch(_) { $('photo-status').textContent='Foto openen mislukt.'; }
+  finally { URL.revokeObjectURL(url); }
+}
+$('setting-photo-choose').addEventListener('click',event=>{
+  if(androidAppVersion && Number(androidAppVersion.split('.').pop())>=24) return;
+  event.preventDefault();
+  if(androidAppVersion) $('photo-status').textContent='Werk de Hermesh-app bij via Systeem en logs → Updates om je galerij te openen.';
+  else $('setting-photo-file').click();
+});
+$('setting-photo-file').addEventListener('change',event=>{resizeBackgroundImage(event.target.files[0]);event.target.value='';});
+$('setting-photo-remove').addEventListener('click',()=>{
+  localStorage.removeItem(backgroundImageKey);
+  $('setting-background').value='solid'; saveDeviceAppearance();
+  $('photo-status').textContent='Foto verwijderd.';
+});
 async function loadSettings() {
   try { applyGatewaySettings(await request('/api/settings'), !$('gateway-settings').dataset.dirty); }
   catch(error) { notice('Instellingen konden niet worden geladen.',true); }
@@ -298,9 +362,9 @@ function setNodesFresh(fresh) {
   for(const el of document.querySelectorAll('.dashboard-io')) el.inert=!fresh;
 }
 
-async function request(path, values) {
+async function request(path, values, timeoutMs=18000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const options = {cache:'no-store', signal:controller.signal};
     if (values) {
@@ -315,7 +379,7 @@ async function request(path, values) {
     }
     if (!response.ok) {
       let detail='';
-      if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/')) {
+    if(path.startsWith('/api/automation') || path.startsWith('/api/thermostat') || path.startsWith('/api/install/reset/') || path.startsWith('/api/update/') || path.startsWith('/api/connexoon/') || path.startsWith('/api/camera/')) {
         try { detail=(await response.json()).error || ''; } catch(_) {}
       }
       throw new Error(detail || 'HTTP ' + response.status);
@@ -323,19 +387,26 @@ async function request(path, values) {
     return await response.json();
   } finally { clearTimeout(timer); }
 }
+let accessRetryTimer=0,accessRetryDelay=3000;
 async function loadBrowserAccess() {
   try {
     const data=await request('/api/access');
+    clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
     isAdmin=true;
+    $('manage-access-note').hidden=true;
+    $('shutters-config-panel').hidden=false;
+    $('camera-settings-open').hidden=false;
+    if(location.hash==='#shutters') loadShuttersConfig();
     $('access-panel').hidden=false;
     $('ota-panel').hidden=false;
     $('remote-update-panel').hidden=false;
     $('updates-access-note').hidden=true;
     $('install-reset-panel').hidden=!gatewaySettings.installationId;
     $('access-list').replaceChildren();
+    $('access-count').textContent=String(data.devices.length);
     for(const device of data.devices) {
       const row=document.createElement('div'); row.className='item';
-      const label=document.createElement('span'); label.textContent=device.name; row.append(label);
+      const label=document.createElement('span'); label.textContent=device.name+(device.id===0?' · hoofdbeheerder':''); row.append(label);
       if(device.id!==0) {
         const button=document.createElement('button'); button.type='button';button.textContent='Intrekken';
         button.addEventListener('click',async()=>{
@@ -346,36 +417,195 @@ async function loadBrowserAccess() {
       }
       $('access-list').append(row);
     }
-  } catch(_) {
-    isAdmin=false; $('access-panel').hidden=true; $('ota-panel').hidden=true;
-    $('remote-update-panel').hidden=true;
-    $('updates-access-note').hidden=false;
-    $('install-reset-panel').hidden=true;
+  } catch(error) {
+    if(error.message==='HTTP 401' || error.message==='HTTP 403') {
+      clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
+      isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true;
+      $('access-panel').hidden=true; $('ota-panel').hidden=true; $('remote-update-panel').hidden=true;
+      $('updates-access-note').textContent='Dit toestel heeft geen beheerderstoegang. Meld je aan als hoofdbeheerder.';
+      $('updates-access-note').hidden=false;$('install-reset-panel').hidden=true;
+      $('manage-access-note').textContent='Dit toestel heeft momenteel geen hoofdbeheerderstoegang. Controleer de aanmelding.';
+      $('manage-access-note').hidden=false;
+      return;
+    }
+    if(!isAdmin) {
+      $('updates-access-note').textContent='Beheertoegang controleren…';
+      $('updates-access-note').hidden=false;
+      $('manage-access-note').textContent='Beheertoegang controleren…';
+      $('manage-access-note').hidden=false;
+    }
+    if(!accessRetryTimer) {
+      accessRetryTimer=setTimeout(()=>{accessRetryTimer=0;loadBrowserAccess();},accessRetryDelay);
+      accessRetryDelay=Math.min(accessRetryDelay*2,30000);
+    }
   }
+}
+let activeInviteCode=null, inviteStatusBusy=false, inviteExpiresAt=0;
+function closeAccessInvite(message) {
+  activeInviteCode=null;
+  inviteExpiresAt=0;
+  $('access-invite').hidden=true;
+  $('access-qr').replaceChildren();
+  $('access-invite-link').value='';
+  if(message) notice(message);
+}
+async function checkAccessInvite() {
+  const code=activeInviteCode;
+  if(!code || inviteStatusBusy || document.hidden || location.hash!=='#manage') return;
+  if(Date.now()>=inviteExpiresAt) { closeAccessInvite('Uitnodiging verlopen.'); return; }
+  inviteStatusBusy=true;
+  try {
+    const state=await request('/api/access/invite/status',{code},5000);
+    if(activeInviteCode===code && state.pending===false) {
+      closeAccessInvite('Uitnodiging gebruikt of verlopen.');
+      await loadBrowserAccess();
+    }
+  } catch(_) { /* Controleer opnieuw zodra de gateway reageert. */ }
+  finally { inviteStatusBusy=false; }
 }
 $('access-create').addEventListener('click',async()=>{
   const name=$('access-name').value.trim(); if(!name)return;
   try {
+    await loadQrLibrary();
     const result=await request('/api/access/invite',{name});
     const link=location.origin+'/join#invite='+encodeURIComponent(result.code);
-    const qr=qrcode(0,'M'); qr.addData('hermesh://invite?code='+encodeURIComponent(result.code),'Byte'); qr.make();
+    const qr=qrcode(0,'M');
+    qr.addData('hermesh://invite?code='+encodeURIComponent(result.code)+'&gateway='+encodeURIComponent(location.origin),'Byte');
+    qr.make();
     $('access-qr').innerHTML=qr.createSvgTag(5,4);
     $('access-invite-link').value=link;
     $('access-token').textContent='Eenmalige uitnodiging voor '+name+' · geldig gedurende 15 minuten';
     $('access-invite').hidden=false;
+    activeInviteCode=result.code;
+    inviteExpiresAt=Date.now()+Number(result.expiresIn||900)*1000;
     $('access-name').value=''; await loadBrowserAccess();
   } catch(_) {notice('Uitnodiging aanmaken mislukt.',true);}
 });
-$('access-copy-link').addEventListener('click',async()=>{
-  const field=$('access-invite-link');
-  try {await navigator.clipboard.writeText(field.value);notice('Uitnodigingslink gekopieerd.');}
-  catch(_) {field.focus();field.select();document.execCommand('copy');notice('Uitnodigingslink gekopieerd.');}
+setInterval(checkAccessInvite,3000);
+window.addEventListener('hashchange',checkAccessInvite);
+document.addEventListener('visibilitychange',checkAccessInvite);
+let qrLibraryLoad;
+function loadQrLibrary() {
+  if(typeof qrcode==='function') return Promise.resolve();
+  if(!qrLibraryLoad) qrLibraryLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/qrcode.js?v=2.0.4';
+    script.onload=()=>typeof qrcode==='function'?resolve():reject(new Error('QR-codebibliotheek ontbreekt'));
+    script.onerror=()=>reject(new Error('QR-codebibliotheek kon niet worden geladen'));
+    document.head.append(script);
+  }).catch(error=>{qrLibraryLoad=null;throw error;});
+  return qrLibraryLoad;
+}
+let copyToastTimer=0;
+function showCopyToast(message) {
+  const toast=$('copy-toast');
+  clearTimeout(copyToastTimer);
+  toast.textContent=message;toast.hidden=false;
+  copyToastTimer=setTimeout(()=>{toast.hidden=true;},2600);
+}
+async function copyLink(value,message) {
+  let copied=false;
+  try {await navigator.clipboard.writeText(value);copied=true;}
+  catch(_) {
+    const field=document.createElement('textarea');
+    field.value=value;field.style.position='fixed';field.style.opacity='0';
+    document.body.append(field);field.select();
+    try {copied=document.execCommand('copy');} catch(_) {}
+    field.remove();
+  }
+  if(copied) showCopyToast(message);
+  else notice('Link kopiëren is niet gelukt.',true);
+}
+$('access-copy-link').addEventListener('click',()=>copyLink($('access-invite-link').value,'Uitnodigingslink gekopieerd'));
+$('app-download-copy').addEventListener('click',()=>copyLink(APP_DOWNLOAD_URL,'Downloadlink gekopieerd'));
+const appQrDialog=$('app-download-qr-dialog');
+$('app-download-qr-toggle').addEventListener('click',async()=>{
+  try {
+    await loadQrLibrary();
+    const qr=qrcode(0,'M');qr.addData(APP_DOWNLOAD_URL,'Byte');qr.make();
+    $('app-download-qr').innerHTML=qr.createSvgTag(5,4);
+    appQrDialog.showModal();
+  } catch(_) {notice('QR-code maken mislukt.',true);}
 });
-$('logout').addEventListener('click',async()=>{
+appQrDialog.addEventListener('click',()=>appQrDialog.close());
+appQrDialog.addEventListener('close',()=>$('app-download-qr-toggle').focus());
+const appUpdateDownload=$('app-update-download');
+if(androidAppVersion) {
+  if(Number(androidAppVersion.split('.').pop())>=22) appUpdateDownload.href='hermesh://download-app';
+  else appUpdateDownload.addEventListener('click',event=>{
+    event.preventDefault();copyLink(APP_DOWNLOAD_URL,'Downloadlink gekopieerd · open hem in je browser');
+  });
+}
+let checkingAppUpdate=false;
+function versionParts(value) {return String(value||'').split('.').map(part=>Number(part)||0);}
+function newerVersion(candidate,current) {
+  const a=versionParts(candidate),b=versionParts(current);
+  for(let i=0;i<Math.max(a.length,b.length);i++) {
+    if((a[i]||0)!==(b[i]||0)) return (a[i]||0)>(b[i]||0);
+  }
+  return false;
+}
+async function checkAppUpdate() {
+  if(checkingAppUpdate) return;
+  checkingAppUpdate=true;
+  const button=$('app-update-check'),status=$('app-update-status'),banner=$('app-update-banner');
+  button.disabled=true;status.textContent='Appversie controleren…';
+  try {
+    const response=await fetch(APP_UPDATE_URL,{cache:'no-store'});
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    const info=await response.json();
+    if(!/^\d+\.\d+\.\d+$/.test(info.versionName)) throw new Error('Ongeldige versiegegevens');
+    if(androidAppVersion && newerVersion(info.versionName,androidAppVersion)) {
+      status.textContent=`Versie ${info.versionName} beschikbaar · geïnstalleerd: ${androidAppVersion}`;
+      banner.textContent=`Hermesh-app ${info.versionName} beschikbaar →`;
+      banner.hidden=false;
+      appUpdateDownload.hidden=false;
+    } else {
+      banner.hidden=true;
+      appUpdateDownload.hidden=true;
+      status.textContent=androidAppVersion?`Je gebruikt de nieuwste appversie (${androidAppVersion}).`:`Nieuwste APK: ${info.versionName}`;
+    }
+  } catch(_) {
+    if(androidAppVersion && newerVersion(APP_FIRST_UPDATE_VERSION,androidAppVersion)) {
+      banner.textContent=`Hermesh-app ${APP_FIRST_UPDATE_VERSION} beschikbaar →`;
+      banner.hidden=false;
+      appUpdateDownload.hidden=false;
+      status.textContent=`Versie ${APP_FIRST_UPDATE_VERSION} beschikbaar. Download de APK om de automatische versiecontrole te activeren.`;
+    } else {appUpdateDownload.hidden=true;status.textContent='Appversie controleren lukt nu niet. Probeer het later opnieuw.';}
+  }
+  finally {button.disabled=false;checkingAppUpdate=false;}
+}
+$('app-update-check').addEventListener('click',checkAppUpdate);
+if(androidAppVersion) setTimeout(checkAppUpdate,2000);
+const logoutDialog=document.createElement('dialog');
+logoutDialog.className='card-options-dialog';document.body.append(logoutDialog);
+let logoutTimer=0,logoutUnlock=0,logoutSending=false;
+logoutDialog.addEventListener('close',()=>{clearInterval(logoutTimer);logoutSending=false;});
+$('logout').addEventListener('click',()=>{
+  if(logoutDialog.open) return;
+  logoutDialog.innerHTML=`<h2>Afmelden?</h2><p>Je kunt daarna opnieuw aanmelden met de toegangscode voor dit toestel.</p>
+    <div class="card-options-actions"><button type="button" data-logout-cancel>Annuleren</button>
+    <button type="button" data-logout-confirm disabled>Afmelden (5)</button></div><small data-logout-status role="status"></small>`;
+  logoutDialog.showModal();
+  logoutUnlock=performance.now()+5000;
+  const countdown=()=>{
+    const left=Math.max(0,Math.ceil((logoutUnlock-performance.now())/1000));
+    const confirm=logoutDialog.querySelector('[data-logout-confirm]');
+    if(!confirm) return;
+    confirm.textContent=left?`Afmelden (${left})`:'Afmelden';
+    confirm.disabled=left>0 || logoutSending;
+    if(!left) clearInterval(logoutTimer);
+  };
+  logoutTimer=setInterval(countdown,150);countdown();
+});
+logoutDialog.addEventListener('click',async event=>{
+  if(event.target===logoutDialog || event.target.closest('[data-logout-cancel]')) {if(!logoutSending) logoutDialog.close();return;}
+  const button=event.target.closest('[data-logout-confirm]');
+  if(!button || button.disabled || logoutSending || performance.now()<logoutUnlock) return;
+  logoutSending=true;button.disabled=true;
   try {await request('/api/logout',{});location.replace('/login');}
-  catch(_) {notice('Afmelden mislukt.',true);}
+  catch(error) {logoutSending=false;button.disabled=false;logoutDialog.querySelector('[data-logout-status]').textContent='Afmelden mislukt · '+error.message;}
 });
-loadBrowserAccess();
 function setOtaStatus(message,kind='') {
   const status=$('ota-status');
   status.textContent=message;
@@ -423,9 +653,16 @@ function notice(message, error=false) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { box.hidden = true; }, 6000);
 }
-const pairSearchButton=$('pair-search'), pairSearchStatus=$('pair-search-status');
+const pairSearchButton=$('pair-search'), pairCancelButton=$('pair-cancel'), pairSearchStatus=$('pair-search-status');
 const pairSearchLabel=pairSearchButton.textContent, pairSearchHint=pairSearchStatus.textContent;
+let pendingCount=0;
+function renderPendingPanel() {
+  $('pending-panel').hidden=!(pairSearch.starting || pairSearch.active || pendingCount>0);
+}
 function renderPairSearchState() {
+  renderPendingPanel();
+  pairCancelButton.hidden=!pairSearch.active;
+  pairCancelButton.disabled=pairSearch.canceling;
   clearTimeout(pairSearch.timer);
   const ms=pairSearch.endAt-Date.now();
   const seconds=Math.max(0,Math.ceil(ms/1000));
@@ -499,9 +736,67 @@ function updatePulseWindow(node,index,start) {
   }
   renderDashboard(lastNodes); renderNodes(lastNodes);
 }
+async function loadCamera() {
+  if(location.hash!=='#camera' || cameraLoading || document.hidden) return;
+  cameraLoading=true;
+  try {
+    const state=await request('/api/camera/view',{},6000);
+    $('camera-name').textContent=state.name||'Camera';
+    $('camera-connection').textContent=!state.configured?'Nog geen camera gekoppeld':
+      state.error?state.error:state.loading?'Camerabeeld ophalen…':state.ready?'Camera bereikbaar':'Wachten op camerabeeld…';
+    if(state.ready) $('camera-image').src='/api/camera/snapshot?ts='+Date.now();
+    else if(!state.configured) {$('camera-image').hidden=true;$('camera-placeholder').hidden=false;}
+  } catch(error) {$('camera-connection').textContent='Camera tijdelijk niet bereikbaar';}
+  finally {cameraLoading=false;}
+}
+const cameraImage=$('camera-image');
+cameraImage.addEventListener('load',()=>{cameraImage.hidden=false;$('camera-placeholder').hidden=true;});
+cameraImage.addEventListener('error',()=>{cameraImage.hidden=true;$('camera-placeholder').hidden=false;});
+async function loadCameraConfig() {
+  const state=await request('/api/camera/config',undefined,7000);
+  $('camera-config-name').value=state.name||'';
+  $('camera-config-ip').value=state.ip||'';
+  $('camera-config-user').value=state.user||'';
+  $('camera-config-password').value='';
+  $('camera-config-remove').hidden=!state.configured;
+}
+$('camera-settings-open').addEventListener('click',async()=>{
+  const dialog=$('camera-settings-dialog');
+  $('camera-config-status').textContent='';
+  try {await loadCameraConfig();dialog.showModal();}
+  catch(error) {notice('Camerainstellingen konden niet worden geladen.',true);}
+});
+$('camera-settings-close').addEventListener('click',()=>$('camera-settings-dialog').close());
+$('camera-settings-dialog').addEventListener('click',event=>{
+  if(event.target===$('camera-settings-dialog')) event.target.close();
+});
+$('camera-config-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const status=$('camera-config-status');status.textContent='Opslaan…';
+  try {
+    await request('/api/camera/config',{
+      name:$('camera-config-name').value.trim(),ip:$('camera-config-ip').value.trim(),
+      user:$('camera-config-user').value.trim(),password:$('camera-config-password').value
+    },9000);
+    $('camera-config-password').value='';
+    status.textContent='Camera opgeslagen';
+    await loadCameraConfig();loadCamera();
+  } catch(error) {status.textContent='Opslaan mislukt · '+error.message;}
+});
+$('camera-config-remove').addEventListener('click',async()=>{
+  if(!confirm('Camera uit Hermesh verwijderen?')) return;
+  const status=$('camera-config-status');status.textContent='Verwijderen…';
+  try {
+    await request('/api/camera/remove',{},9000);
+    await loadCameraConfig();
+    $('camera-image').hidden=true;$('camera-placeholder').hidden=false;
+    status.textContent='Camera verwijderd';loadCamera();
+  } catch(error) {status.textContent='Verwijderen mislukt · '+error.message;}
+});
 function route() {
   const nodes = location.hash === '#nodes';
   const shuttersPage = location.hash === '#shutters';
+  const cameraPage = location.hash === '#camera';
   const settingsPage = location.hash === '#settings';
   const systemPage = location.hash === '#system';
   const managePage = location.hash === '#manage';
@@ -511,9 +806,12 @@ function route() {
   const groupsPage = location.hash === '#groups';
   const management = automationPage?'automation':groupsPage?'groups':'';
   const climate=location.hash.match(/^#climate\/(\d{1,10})$/);
-  $('home-view').hidden = nodes || shuttersPage || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
+  $('home-view').hidden = nodes || shuttersPage || cameraPage || settingsPage || systemPage || managePage || versionsPage || updatesPage || !!management || !!climate;
   $('nodes-view').hidden = !nodes;
   $('shutters-view').hidden = !shuttersPage;
+  $('camera-view').hidden = !cameraPage;
+  if(!shuttersPage && $('shutters-settings-dialog').open) $('shutters-settings-dialog').close();
+  if(!cameraPage && $('camera-settings-dialog').open) $('camera-settings-dialog').close();
   $('settings-view').hidden = !settingsPage;
   $('system-view').hidden = !systemPage;
   $('manage-view').hidden = !managePage;
@@ -531,16 +829,438 @@ function route() {
   const next=climate?Number(climate[1]):null;
   if(next!==historyNode) {
     historyNode=next; historyData=null; historyRequest++;
+    historySelections.temperature=null; historySelections.humidity=null;
     if(next!==null) { updateHistoryRange(); loadClimateHistory(); }
   }
+  if(shuttersPage) { loadShutters(); if(isAdmin) loadShuttersConfig(); }
+  if(cameraPage && cameraStarted) loadCamera();
   if(systemPage) { refresh(); loadDailyReport(); }
   if(versionsPage || updatesPage) refresh();
 }
 window.addEventListener('hashchange', route);
 route();
-$('shutters-detect').addEventListener('click',()=>{
-  $('shutters-detect-status').textContent='Dit is een voorbeeld. Detectie wordt beschikbaar zodra de Connexoon-koppeling is ingericht.';
+const dashboardNav=document.querySelector('.dashboard-nav');
+let navPress=null,navSuppressUntil=0;
+function navItems() { return Array.from(dashboardNav.querySelectorAll('a[data-nav]')); }
+function updateNavVisibility() {
+  for(const item of navItems()) {
+    if(item.dataset.nav==='shutters') item.hidden=settings.showShutters===false;
+    if(item.dataset.nav==='camera') item.hidden=settings.showCamera===false;
+  }
+  dashboardNav.style.setProperty('--nav-count',navItems().filter(item=>!item.hidden).length);
+}
+function restoreNavOrder() {
+  const saved=readPreference(navOrderKey);
+  if(Array.isArray(saved)) {
+    const items=new Map(navItems().map(item=>[item.dataset.nav,item]));
+    const ordered=[...saved.filter(id=>items.has(id)),...items.keys()].filter((id,index,list)=>list.indexOf(id)===index);
+    for(const id of ordered) dashboardNav.append(items.get(id));
+  }
+  updateNavVisibility();
+}
+function beginNavPress(item,id,x,y) {
+  if(navPress || navItems().filter(item=>!item.hidden).length<2) return;
+  const press={item,id,x,y,active:false,moving:false,order:navItems().map(a=>a.dataset.nav)};
+  navPress=press;
+  press.timer=setTimeout(()=>{
+    if(navPress!==press) return;
+    press.active=true;item.classList.add('press-active');
+    if(typeof id==='number') try { dashboardNav.setPointerCapture(id); } catch(_) {}
+    if(navigator.vibrate) navigator.vibrate(15);
+  },400);
+}
+function moveNavPress(id,x,y,event) {
+  const p=navPress;
+  if(!p || p.id!==id) return;
+  const distance=Math.hypot(x-p.x,y-p.y);
+  if(!p.active) {if(distance>10) finishNavPress(id,true);return;}
+  if(event?.cancelable) event.preventDefault();
+  if(distance<=8 && !p.moving) return;
+  p.moving=true;p.item.classList.add('dragging');
+  const before=navItems().filter(item=>item!==p.item&&!item.hidden).find(item=>{
+    const rect=item.getBoundingClientRect();
+    return x<rect.left+rect.width/2;
+  });
+  if(p.item.nextElementSibling!==(before||null)) dashboardNav.insertBefore(p.item,before||null);
+}
+function finishNavPress(id,cancel=false) {
+  const p=navPress;
+  if(!p || p.id!==id) return;
+  clearTimeout(p.timer);navPress=null;
+  p.item.classList.remove('press-active','dragging');
+  if(!p.active) return;
+  navSuppressUntil=performance.now()+700;
+  if(cancel && p.moving) {
+    const items=new Map(navItems().map(item=>[item.dataset.nav,item]));
+    for(const key of p.order) dashboardNav.append(items.get(key));
+  } else if(p.moving && p.order.join(',')!==navItems().map(item=>item.dataset.nav).join(',')) {
+    const saved=writePreference(navOrderKey,navItems().map(item=>item.dataset.nav));
+    gatewayFeedback(saved?'Knoppenvolgorde opgeslagen op dit toestel':'Knoppenvolgorde niet opgeslagen',!saved);
+  }
+}
+restoreNavOrder();
+dashboardNav.addEventListener('click',event=>{
+  if(event.detail!==0 && performance.now()<navSuppressUntil) {event.preventDefault();event.stopImmediatePropagation();}
+},true);
+dashboardNav.addEventListener('touchstart',event=>{
+  if(event.touches.length!==1) return;
+  const item=event.target.closest('a[data-nav]');
+  if(!item) return;
+  event.preventDefault();
+  const touch=event.changedTouches[0];
+  beginNavPress(item,'touch-'+touch.identifier,touch.clientX,touch.clientY);
+},{passive:false});
+document.addEventListener('touchmove',event=>{
+  const touch=Array.from(event.changedTouches).find(t=>'touch-'+t.identifier===navPress?.id);
+  if(touch) moveNavPress('touch-'+touch.identifier,touch.clientX,touch.clientY,event);
+},{passive:false});
+for(const type of ['touchend','touchcancel']) document.addEventListener(type,event=>{
+  for(const touch of event.changedTouches) {
+    const id='touch-'+touch.identifier, press=navPress;
+    if(press?.id!==id) continue;
+    if(event.cancelable) event.preventDefault();
+    const tap=type==='touchend' && !press.active;
+    finishNavPress(id,type==='touchcancel');
+    if(tap) location.hash=press.item.getAttribute('href');
+  }
+},{passive:false});
+dashboardNav.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='touch' || event.button!==0 || !event.isPrimary) return;
+  const item=event.target.closest('a[data-nav]');
+  if(!item) return;
+  beginNavPress(item,event.pointerId,event.clientX,event.clientY);
 });
+document.addEventListener('pointermove',event=>{
+  moveNavPress(event.pointerId,event.clientX,event.clientY,event);
+});
+document.addEventListener('pointerup',event=>{
+  finishNavPress(event.pointerId);
+});
+document.addEventListener('pointercancel',event=>{
+  finishNavPress(event.pointerId,true);
+});
+dashboardNav.addEventListener('contextmenu',event=>{if(navPress) event.preventDefault();});
+window.addEventListener('blur',()=>{if(navPress) finishNavPress(navPress.id,true);});
+function shutterFavorites() {
+  const saved=readPreference(shutterFavoriteKey);
+  const current=favoriteOrder.filter(isShutterFavorite).map(id=>{
+    try { return decodeURIComponent(id.slice(8)); } catch(_) { return ''; }
+  }).filter(Boolean);
+  return [...new Set([...current,...(Array.isArray(saved)?saved:[])])];
+}
+function sortedShutters(devices) {
+  const saved=readPreference(shutterOrderKey);
+  if(!Array.isArray(saved)) return devices;
+  const order=new Map(saved.map((url,index)=>[url,index]));
+  return [...devices].sort((a,b)=>(order.get(a.url)??Infinity)-(order.get(b.url)??Infinity));
+}
+let shutterPress=null, shutterRockerDrag=null;
+function shutterSlow(url) {
+  return !!shuttersData?.devices?.find(item=>item.url===url)?.canSlow && !!(readPreference(shutterSpeedKey)||{})[url];
+}
+function toggleShutterSlow(url) {
+  const shutter=shuttersData?.devices?.find(item=>item.url===url);
+  if(!shutter?.canSlow) return;
+  const settings=readPreference(shutterSpeedKey)||{};
+  settings[url]=!settings[url];
+  if(!writePreference(shutterSpeedKey,settings)) { gatewayFeedback('Snelheidskeuze niet opgeslagen',true); return; }
+  renderShutters(shuttersData);
+}
+function renderShutters(data) {
+  shuttersData=data;
+  const configured=!!data.configured, ready=!!data.ready;
+  const devices=Array.isArray(data.devices)?data.devices:[];
+  $('shutters-connection').textContent=!configured?'Nog niet gekoppeld':data.error?
+    'Verbinding herstellen · '+data.error:ready?'Lokaal verbonden met Connexoon':'Verbinding wordt opgebouwd…';
+  $('shutters-count').textContent=ready?devices.length+' gevonden':'Nog geen actuele gegevens';
+  const recentCommandError=data.lastCommandError && Number(data.lastCommandErrorAgeMs||0)<120000;
+  $('shutters-detect-status').textContent=recentCommandError?'Laatste opdracht mislukt · '+data.lastCommandError:
+    !configured?'Stel Connexoon in.':data.error||(!ready?'Bezig met uitlezen…':'');
+  if(shutterPress || $('shutters-grid').querySelector('.shutter-range:active')) return;
+  const favorites=shutterFavorites();
+  const widths=readPreference(shutterWidthsKey)||{};
+  $('shutters-grid').innerHTML=sortedShutters(devices).map(device=>{
+    const url=esc(device.url), label=esc(device.label||'Rolluik');
+    const closure=Number.isInteger(device.closure)&&device.closure>=0&&device.closure<=100?device.closure:null;
+    const active=ready;
+    const favorite=favorites.includes(device.url);
+    const slow=!!device.canSlow && shutterSlow(device.url);
+    const span=[1,2].includes(widths[device.url])?` data-span="${widths[device.url]}"`:'';
+    return `<article class="shutter-card" data-shutter-url="${url}"${span}>
+      <div class="shutter-card-head"><div class="shutter-identity"><h3>${label}</h3>${device.available?'':'<small>Somfy meldt offline</small>'}</div>
+      <div class="shutter-card-meta"><span class="shutter-position">${closure===null?'–':closure+'%'}</span>
+      <button type="button" class="shutter-star ${favorite?'selected':''}" data-shutter-favorite="${url}" aria-pressed="${favorite}" aria-label="${favorite?'Verwijder uit favorieten':'Maak favoriet'}" ${dashboardReady?'':'disabled'}>${favorite?'★':'☆'}</button></div></div>
+      ${device.canPosition?`<div class="shutter-slider-wrap"><input class="shutter-range" type="range" min="0" max="100" value="${closure??0}" data-shutter-position="${url}" aria-label="Sluitpercentage ${label}" ${active&&closure!==null?'':'disabled'}></div>`:''}
+      <div class="shutter-actions${device.canSlow?' has-slow':''}" role="group" aria-label="Bediening ${label}">
+        <button type="button" data-shutter-action="open" data-url="${url}" aria-label="Open ${label}" ${active&&device.canOpen?'':'disabled'}>↑ <span class="action-label">Open</span></button>
+        <button type="button" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${label}" ${active&&device.canStop?'':'disabled'}>■ <span class="action-label">Stop</span></button>
+        ${device.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${label}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢 <span class="action-label">Stil</span></button>`:''}
+        <button type="button" data-shutter-action="close" data-url="${url}" aria-label="Sluit ${label}" ${active&&device.canClose?'':'disabled'}>↓ <span class="action-label">Sluit</span></button>
+      </div></article>`;
+  }).join('') || '<p>Geen rolluiken gevonden. Open ⋮ om opnieuw te zoeken.</p>';
+  renderDashboard(lastNodes);
+}
+async function loadShuttersConfig() {
+  if(!isAdmin || shuttersConfigLoaded) return;
+  try {
+    const config=await request('/api/connexoon/config');
+    $('shutters-ip').value=config.ip||'';
+    $('shutters-pin').value=config.pin||'';
+    $('shutters-token').value='';
+    shuttersConfigLoaded=true;
+  } catch(error) { $('shutters-config-status').textContent='Instellingen niet geladen · '+error.message; }
+}
+async function loadShutters() {
+  if(shuttersLoading || (location.hash!=='#shutters' && !shutterFavorites().length)) return;
+  shuttersLoading=true;
+  try { renderShutters(await request('/api/connexoon/devices')); }
+  catch(error) { $('shutters-detect-status').textContent='Rolluiken ophalen mislukt · '+error.message; }
+  finally { shuttersLoading=false; }
+}
+$('shutters-settings-open').addEventListener('click',()=>{
+  if(isAdmin) loadShuttersConfig();
+  $('shutters-settings-dialog').showModal();
+});
+$('shutters-settings-close').addEventListener('click',()=>$('shutters-settings-dialog').close());
+$('shutters-settings-dialog').addEventListener('click',event=>{
+  if(event.target===$('shutters-settings-dialog')) event.target.close();
+});
+$('shutters-config-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button'); button.disabled=true;
+  $('shutters-config-status').textContent='Verbinding opslaan…';
+  try {
+    await request('/api/connexoon/config',{ip:$('shutters-ip').value.trim(),pin:$('shutters-pin').value.trim(),token:$('shutters-token').value.trim()});
+    $('shutters-token').value='';
+    $('shutters-config-status').textContent='Opgeslagen. Hermesh leest de rolluiken uit.';
+    await loadShutters();
+    setTimeout(loadShutters,2500);
+  } catch(error) { $('shutters-config-status').textContent='Opslaan mislukt · '+error.message; }
+  finally { button.disabled=false; }
+});
+$('shutters-detect').addEventListener('click',async()=>{
+  const button=$('shutters-detect');button.disabled=true;
+  $('shutters-detect-status').textContent='Rolluiken zoeken…';
+  try {await request('/api/connexoon/detect',{});setTimeout(loadShutters,1500);setTimeout(loadShutters,4000);}
+  catch(error){$('shutters-detect-status').textContent='Zoeken mislukt · '+error.message;}
+  finally {button.disabled=false;}
+});
+$('shutters-grid').addEventListener('click',async event=>{
+  const speed=event.target.closest('[data-shutter-slow]');
+  if(speed) { if(!speed.disabled) toggleShutterSlow(speed.dataset.shutterSlow); return; }
+  const star=event.target.closest('[data-shutter-favorite]');
+  if(star) {
+    const url=star.dataset.shutterFavorite;
+    const id=shutterFavoriteId(url);
+    const favorites=shutterFavorites();
+    const next=favorites.includes(url)?favorites.filter(item=>item!==url):[...favorites,url];
+    const previous=favoriteOrder;
+    favoriteOrder=next.includes(url)?[...new Set([...favoriteOrder,id])]:favoriteOrder.filter(key=>key!==id);
+    if(!storeDashboard()) { favoriteOrder=previous; notice('Favoriet niet opgeslagen.',true); return; }
+    writePreference(shutterFavoriteKey,next);
+    if(shuttersData) renderShutters(shuttersData);
+    return;
+  }
+  const button=event.target.closest('[data-shutter-action]');
+  if(button) sendShutterCommand(button);
+});
+async function sendShutterCommand(button,action=button.dataset.shutterAction) {
+  if(button.disabled) return;
+  button.disabled=true;
+  try {
+    const slow=action!=='stop' && shutterSlow(button.dataset.url);
+    await request('/api/connexoon/command',{url:button.dataset.url,action,slow:slow?'1':''});
+    gatewayFeedback('Rolluikopdracht verzonden');
+    setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
+  } catch(error) { gatewayFeedback('Rolluikopdracht mislukt · '+error.message,true); }
+  finally { button.disabled=false; }
+}
+$('dashboard').addEventListener('click',event=>{
+  const speed=event.target.closest('[data-shutter-slow]');
+  if(speed) { if(!speed.disabled) toggleShutterSlow(speed.dataset.shutterSlow); return; }
+  const button=event.target.closest('[data-shutter-action]');
+  if(button) sendShutterCommand(button);
+});
+function rockerDirection(button,delta) {
+  if(delta<=-16 && button.dataset.canOpen==='true') return 'open';
+  if(delta>=16 && button.dataset.canClose==='true') return 'close';
+  return '';
+}
+function finishShutterRocker(event,cancel=false) {
+  const drag=shutterRockerDrag;
+  if(!drag || drag.id!==event.pointerId) return;
+  shutterRockerDrag=null;
+  drag.button.removeAttribute('data-dragging');
+  drag.button.removeAttribute('data-direction');
+  drag.button.style.removeProperty('--rocker-shift');
+  if(!cancel && drag.action) sendShutterCommand(drag.button,drag.action);
+}
+const favoriteDashboard=$('dashboard');
+favoriteDashboard.addEventListener('pointerdown',event=>{
+  const button=event.target.closest('[data-shutter-rocker]');
+  if(!button || button.disabled || event.button!==0 || !event.isPrimary) return;
+  shutterRockerDrag={button,id:event.pointerId,startY:event.clientY,action:''};
+  button.dataset.dragging='';
+  button.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+favoriteDashboard.addEventListener('pointermove',event=>{
+  const drag=shutterRockerDrag;
+  if(!drag || drag.id!==event.pointerId) return;
+  const delta=event.clientY-drag.startY;
+  drag.button.style.setProperty('--rocker-shift',`${Math.max(-21,Math.min(21,delta))}px`);
+  drag.action=rockerDirection(drag.button,delta);
+  if(drag.action) drag.button.dataset.direction=drag.action;
+  else drag.button.removeAttribute('data-direction');
+});
+favoriteDashboard.addEventListener('pointerup',event=>finishShutterRocker(event));
+favoriteDashboard.addEventListener('pointercancel',event=>finishShutterRocker(event,true));
+window.addEventListener('blur',()=>{
+  if(shutterRockerDrag) finishShutterRocker({pointerId:shutterRockerDrag.id},true);
+});
+favoriteDashboard.addEventListener('keydown',event=>{
+  const button=event.target.closest('[data-shutter-rocker]');
+  if(!button || button.disabled || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const action=event.key==='ArrowUp'?'open':'close';
+  if(button.dataset[action==='open'?'canOpen':'canClose']==='true') sendShutterCommand(button,action);
+});
+$('shutters-grid').addEventListener('change',async event=>{
+  const slider=event.target.closest('[data-shutter-position]');
+  if(!slider || slider.disabled) return;
+  const gesture=sliderGestures.get(slider);
+  sliderGestures.delete(slider);
+  if(gesture && !gesture.intent) {slider.value=gesture.initial;return;}
+  slider.disabled=true;
+  try {
+    await request('/api/connexoon/command',{url:slider.dataset.shutterPosition,action:'position',position:slider.value,slow:shutterSlow(slider.dataset.shutterPosition)?'1':''});
+    $('shutters-detect-status').textContent='Nieuwe positie in wachtrij bij de Connexoon.';
+    setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
+  } catch(error) { $('shutters-detect-status').textContent='Positie instellen mislukt · '+error.message; }
+  finally { slider.disabled=false; }
+});
+const shutterGrid=$('shutters-grid');
+const sliderGestures=new WeakMap();
+const shutterLayoutDialog=document.createElement('dialog');
+shutterLayoutDialog.className='card-options-dialog';document.body.append(shutterLayoutDialog);
+function openShutterOptions(url) {
+  const shutter=shuttersData?.devices?.find(item=>item.url===url);
+  if(!shutter) return;
+  shutterLayoutDialog.dataset.url=url;
+  shutterLayoutDialog.innerHTML=`<h2>${esc(shutter.label||'Rolluik')}</h2><p>Kaartbreedte op dit toestel</p>
+    <div class="card-options-actions"><button type="button" data-shutter-span="1">Compact</button>
+    <button type="button" data-shutter-span="2">Breed</button></div>
+    <button type="button" data-shutter-options-close>Sluiten</button>`;
+  shutterLayoutDialog.showModal();
+}
+shutterLayoutDialog.addEventListener('click',event=>{
+  if(event.target===shutterLayoutDialog || event.target.closest('[data-shutter-options-close]')) {shutterLayoutDialog.close();return;}
+  const button=event.target.closest('[data-shutter-span]');
+  if(!button) return;
+  const widths=readPreference(shutterWidthsKey)||{};
+  widths[shutterLayoutDialog.dataset.url]=Number(button.dataset.shutterSpan);
+  const saved=writePreference(shutterWidthsKey,widths);
+  shutterLayoutDialog.close();
+  gatewayFeedback(saved?'Kaartbreedte opgeslagen op dit toestel':'Kaartbreedte niet opgeslagen',!saved);
+  if(saved && shuttersData) renderShutters(shuttersData);
+});
+shutterGrid.addEventListener('pointerdown',event=>{
+  const slider=event.target.closest('[data-shutter-position]');
+  if(slider && event.pointerType==='touch') sliderGestures.set(slider,{x:event.clientX,y:event.clientY,initial:slider.value,intent:false,cancelled:false});
+});
+shutterGrid.addEventListener('pointermove',event=>{
+  const slider=event.target.closest('[data-shutter-position]');
+  const gesture=slider&&sliderGestures.get(slider);
+  if(!gesture || event.pointerType!=='touch') return;
+  const dx=Math.abs(event.clientX-gesture.x),dy=Math.abs(event.clientY-gesture.y);
+  if(dy>dx+8) gesture.cancelled=true;
+  if(!gesture.cancelled && dx>14 && dx>dy+8) gesture.intent=true;
+});
+let suppressShutterClickUntil=0;
+const shutterCards=()=>Array.from(shutterGrid.querySelectorAll('.shutter-card'));
+function beginShutterPress(card,id,x,y) {
+  if(shutterPress || shutterCards().length<2) return;
+  const press={card,id,x,y,active:false,moving:false,timer:0,order:shutterCards().map(item=>item.dataset.shutterUrl)};
+  shutterPress=press;
+  press.timer=setTimeout(()=>{
+    if(shutterPress!==press) return;
+    press.active=true;card.classList.add('press-active');
+    if(navigator.vibrate) navigator.vibrate(15);
+  },500);
+}
+function moveShutterPress(id,x,y,event) {
+  const press=shutterPress;
+  if(!press || press.id!==id) return;
+  if(!press.active) {
+    if(Math.hypot(x-press.x,y-press.y)>10) finishShutterPress(id,true);
+    return;
+  }
+  if(event?.cancelable) event.preventDefault();
+  if(Math.hypot(x-press.x,y-press.y)>8) press.moving=true;
+  if(!press.moving) return;
+  press.card.classList.add('dragging');
+  const target=document.elementFromPoint(x,y)?.closest('.shutter-card');
+  if(!target || target===press.card || target.parentElement!==shutterGrid) return;
+  const rect=target.getBoundingClientRect();
+  const after=Math.abs(press.card.getBoundingClientRect().top-rect.top)<20?x>rect.left+rect.width/2:y>rect.top+rect.height/2;
+  shutterGrid.insertBefore(press.card,after?target.nextElementSibling:target);
+}
+function finishShutterPress(id,cancel=false) {
+  const press=shutterPress;
+  if(!press || press.id!==id) return;
+  clearTimeout(press.timer);shutterPress=null;
+  press.card.classList.remove('press-active','dragging');
+  if(!press.active) return;
+  suppressShutterClickUntil=performance.now()+700;
+  if(cancel && press.moving) {
+    const cards=new Map(shutterCards().map(card=>[card.dataset.shutterUrl,card]));
+    for(const url of press.order) if(cards.has(url)) shutterGrid.append(cards.get(url));
+  } else if(press.moving) {
+    const order=shutterCards().map(card=>card.dataset.shutterUrl);
+    if(order.some((url,index)=>url!==press.order[index])) {
+      gatewayFeedback(writePreference(shutterOrderKey,order)?'Rolluikindeling opgeslagen op dit toestel':'Rolluikindeling niet opgeslagen');
+    }
+  }
+  if(shuttersData) renderShutters(shuttersData);
+  if(!cancel && !press.moving) openShutterOptions(press.card.dataset.shutterUrl);
+}
+shutterGrid.addEventListener('click',event=>{
+  if(event.detail!==0 && performance.now()<suppressShutterClickUntil) {
+    event.preventDefault();event.stopImmediatePropagation();
+  }
+},true);
+shutterGrid.addEventListener('touchstart',event=>{
+  if(event.touches.length!==1 || event.target.closest('button,input,a')) return;
+  const card=event.target.closest('.shutter-card');
+  if(card) { const touch=event.changedTouches[0];beginShutterPress(card,touch.identifier,touch.clientX,touch.clientY); }
+},{passive:true});
+document.addEventListener('touchmove',event=>{
+  if(!shutterPress) return;
+  for(const touch of event.changedTouches) moveShutterPress(touch.identifier,touch.clientX,touch.clientY,event);
+},{passive:false});
+document.addEventListener('touchend',event=>{
+  for(const touch of event.changedTouches) finishShutterPress(touch.identifier);
+});
+document.addEventListener('touchcancel',event=>{
+  for(const touch of event.changedTouches) finishShutterPress(touch.identifier,true);
+});
+shutterGrid.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='touch' || event.button!==0 || event.target.closest('button,input,a')) return;
+  const card=event.target.closest('.shutter-card');
+  if(card) beginShutterPress(card,'mouse-'+event.pointerId,event.clientX,event.clientY);
+});
+document.addEventListener('pointermove',event=>{
+  if(event.pointerType!=='touch') moveShutterPress('mouse-'+event.pointerId,event.clientX,event.clientY,event);
+});
+document.addEventListener('pointerup',event=>{
+  if(event.pointerType!=='touch') finishShutterPress('mouse-'+event.pointerId);
+});
+document.addEventListener('pointercancel',event=>{
+  if(event.pointerType!=='touch') finishShutterPress('mouse-'+event.pointerId,true);
+});
+shutterGrid.addEventListener('contextmenu',event=>{if(event.target.closest('.shutter-card')) event.preventDefault();});
+window.addEventListener('blur',()=>{if(shutterPress) finishShutterPress(shutterPress.id,true);});
+setInterval(loadShutters,30000);
 function clock() {
   const now = new Date();
   $('clock').textContent = now.toLocaleTimeString('nl-NL');
@@ -636,6 +1356,7 @@ function makeCard(n) {
       </div>
       <details class="i2c-box"><summary>I²C apparaten</summary>
     <div class="i2c-controls"></div>
+    <div class="i2c-sensors"></div>
     <div class="config-io aht-config" data-autosave="aht" data-id="${n.nodeId}" hidden>
       <div class="climate-favorite-field"><span>AHT10-klimaatkaart</span>${climateFavoriteButton(n.nodeId)}</div>
       <label>AHT10 meetinterval
@@ -677,6 +1398,36 @@ function makeCard(n) {
   }
   return card;
 }
+function i2cSensorType(address) {
+  return Number(address)===0x38?'AHT10':'I²C 0x'+Number(address).toString(16).toUpperCase().padStart(2,'0');
+}
+function sensorTitle(n,address=0x38) {
+  if(!n) return 'Onbekende sensor';
+  return n.sensorNames?.[String(address)] || i2cSensorType(address)+' · '+(n.name||'Node '+n.nodeId);
+}
+function sensorChoiceLabel(n) {
+  return sensorTitle(n)+(n.sensorNames?.['56']?' · '+(n.name||'Node '+n.nodeId):'');
+}
+function renderSensorEditors(card,n) {
+  const list=card.querySelector('.i2c-sensors');
+  const addresses=[...new Set((n.i2cAddresses||[]).map(Number).filter(a=>Number.isInteger(a)&&a>=0x08&&a<=0x77))];
+  list.hidden=!n.i2cEnabled || !addresses.length;
+  for(const row of list.querySelectorAll('.i2c-sensor-row'))
+    if(!addresses.includes(Number(row.dataset.address))) row.remove();
+  for(const address of addresses) {
+    let row=[...list.querySelectorAll('.i2c-sensor-row')].find(item=>Number(item.dataset.address)===address);
+    if(!row) {
+      row=document.createElement('div');row.className='config-io i2c-sensor-row';
+      row.dataset.autosave='sensor';row.dataset.id=n.nodeId;row.dataset.address=String(address);
+      const type=i2cSensorType(address);
+      row.innerHTML=`<label><strong>${type}</strong><input type="text" class="sensor-name" maxlength="24" placeholder="Naam van sensor" aria-label="Naam ${type}"></label><small class="save-status" role="status"></small>`;
+      list.append(row);
+    }
+    const input=row.querySelector('.sensor-name');
+    if(!row.dataset.dirty && document.activeElement!==input)
+      input.value=n.sensorNames?.[String(address)]||'';
+  }
+}
 function renderNodes(nodes) {
   const list = $('node-list');
   const ids = new Set(nodes.map(n => String(n.nodeId)));
@@ -715,6 +1466,7 @@ function renderNodes(nodes) {
       row.querySelector('.duration-label').hidden=row.querySelector('.mode').value!=='momentary';
       row.querySelector('.mode-hint').textContent=n.supportsPulse?'':'Nodefirmware ondersteunt nog geen pulsen';
     }
+    renderSensorEditors(card,n);
     const addresses = (n.i2cAddresses || []).map(a => '0x'+Number(a).toString(16).toUpperCase().padStart(2,'0')).join(', ');
     const status = n.revoked ? 'Ontkoppeling bezig' : n.online ? 'Online' : 'Offline';
     setHTML(card.querySelector('.live .node-head'), `<div><strong>Node ${n.nodeId} · adres ${n.address}</strong><div><span class="status-dot ${n.online&&!n.revoked?'online':'offline'}"></span> ${status} · RSSI ${n.rssi} dBm · laatste pakket ${n.ageMs==null?'onbekend':Math.floor(n.ageMs/1000)+' s geleden'}</div></div><button class="danger" data-remove="${n.nodeId}">${n.revoked?'Definitief verwijderen':'Node verwijderen'}</button>`);
@@ -750,7 +1502,7 @@ function updateClimateFavoriteButton(button,id) {
   button.disabled=!dashboardReady || climateFavoriteBusy || dashboardDirty;
 }
 function climateCard(n) {
-  const title=esc(n.name||'Node '+n.nodeId);
+  const title=esc(sensorTitle(n));
   const heading=`<div class="climate-card-heading"><h2>Klimaat · ${title}</h2>${climateFavoriteButton(n.nodeId)}</div>`;
   if(n.temperatureC==null || n.humidity==null)
     return `${heading}<a class="climate-link dashboard-climate" href="#climate/${Number(n.nodeId)}">AHT10 · geen recente meting<span class="chart-link-label">Geschiedenis →</span></a>`;
@@ -775,7 +1527,26 @@ function favoriteEntries(nodes) {
   const favorites=new Set(favoriteOrder);
   for(const n of nodes) for(let i=0;i<8;i++) if(favorites.has(favoriteId(n.nodeId,i))) entries.set(favoriteId(n.nodeId,i),{n,slot:i});
   for(const g of dashboardGroups) if(favorites.has('group-'+g.id)) entries.set('group-'+g.id,{g});
+  for(const shutter of shuttersData?.devices||[]) {
+    const id=shutterFavoriteId(shutter.url);
+    if(favorites.has(id)) entries.set(id,{shutter});
+  }
   return entries;
+}
+function shutterFavoriteContent(shutter) {
+  const closure=Number.isInteger(shutter.closure)&&shutter.closure>=0&&shutter.closure<=100?shutter.closure:null;
+  const active=!!shuttersData?.ready;
+  const url=esc(shutter.url);
+  const slow=!!shutter.canSlow && shutterSlow(shutter.url);
+  return `<div class="io-row shutter-favorite-row" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
+    <div class="io-info"><b>${esc(shutter.label||'Rolluik')}</b><span>${closure===null?'Stand onbekend':closure+'% gesloten'}</span>
+      <div class="shutter-favorite-actions"><button type="button" class="shutter-stop" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
+      ${shutter.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${esc(shutter.label||'Rolluik')}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢</button>`:''}</div>
+    </div>
+    <button type="button" class="shutter-rocker" data-shutter-rocker data-url="${url}" data-can-open="${!!shutter.canOpen}" data-can-close="${!!shutter.canClose}"
+      aria-label="${esc(shutter.label||'Rolluik')}: sleep omhoog om te openen of omlaag om te sluiten; laat los om te sturen" ${active&&(shutter.canOpen||shutter.canClose)?'':'disabled'}>
+      <span class="rocker-track" aria-hidden="true"></span><span class="rocker-up" aria-hidden="true">↑</span><span class="rocker-thumb" aria-hidden="true"></span><span class="rocker-down" aria-hidden="true">↓</span>
+    </button></div>`;
 }
 function groupFavoriteContent(g) {
   const outputs=g.members.filter(m=>m.slot>=4);
@@ -796,13 +1567,13 @@ function groupFavoriteContent(g) {
 }
 function favoriteContent(entries) {
   const rows=favoriteOrder.filter(id=>entries.has(id)).map(id=>{
-    const {n,slot,g}=entries.get(id);
-    return `<div class="dashboard-io favorite-row" data-favorite="${esc(id)}">${g?groupFavoriteContent(g):ioRow(n,slot,true)}</div>`;
+    const {n,slot,g,shutter}=entries.get(id);
+    return `<div class="${shutter?'shutter-favorite-entry':'dashboard-io'} favorite-row" data-favorite="${esc(id)}">${shutter?shutterFavoriteContent(shutter):g?groupFavoriteContent(g):ioRow(n,slot,true)}</div>`;
   });
   return `<h2>Favorieten</h2><div class="favorite-list">${rows.join('')}</div>`;
 }
 function renderDashboard(nodes) {
-  if(dashboardEditing || dashboardPress || favoritePress || dashboardMenuCard) return;
+  if(dashboardEditing || dashboardPress || favoritePress || dashboardMenuCard || shutterRockerDrag) return;
   const grid=$('dashboard'), items=dashboardItems(nodes);
   const cards=new Map(Array.from(grid.querySelectorAll('.dashboard-card')).map(c=>[c.dataset.card,c]));
   for(const [id,card] of cards) if(!items.has(id)) { card.remove(); cards.delete(id); }
@@ -848,12 +1619,58 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
+    '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
+    '0.1.30':['Grote TLS-buffers worden in PSRAM geplaatst, zodat app- en Connexoon-verbindingen elkaar minder snel blokkeren.'],
+    '0.1.29':['HTTPS-sessies geven eerder geheugen vrij voor Connexoon-opdrachten.','Na een schakelopdracht wordt de rolluikstatus later opgehaald; een tijdelijke uitleesfout krijgt sneller een nieuwe poging.'],
+    '0.1.28':['Een tijdelijke HTTPS-verbindingsfout met de Connexoon krijgt één veilige retry.','Seriële diagnostiek toont of Somfy een rolluikopdracht heeft geaccepteerd.'],
+    '0.1.27':['De stille Somfy-opdrachten worden ook herkend wanneer Connexoon één parameter meldt.','Een seriële diagnose kan de beschikbare stille Somfy-opdrachten veilig tonen.'],
+    '0.1.26':['Geschikte io-rolluiken kunnen via Connexoon op stille snelheid bewegen.'],
+    '0.1.25':['De beheerpagina kan zien wanneer een uitnodiging is gebruikt of verlopen, zodat de QR-code verdwijnt.'],
+    '0.1.24':['Een gescande uitnodiging toont een koppelstatus in plaats van het handmatige codescherm.'],
+    '0.1.23':['HTTPS geeft afgeronde verbindingen eerder vrij, zodat webbestanden bij het openen meer ruimte krijgen.'],
+    '0.1.22':['Reolink-camera kan lokaal worden gekoppeld; beelden worden alleen op de camerapagina opgehaald.','Temperatuurgeschiedenis gebruikt de werkelijke meettijd van een ontvangen sample.'],
+    '0.1.21':['Zoeken naar nodes kan direct worden geannuleerd.'],
+    '0.1.20':['Connexoon leest het volledige apparatenoverzicht minder vaak uit.','Het inlogscherm kan de Hermesh-app openen om een uitnodiging te scannen.'],
+    '0.1.19':['Grote Somfy-apparatenoverzichten worden in PSRAM verwerkt, met aparte meldingen voor te grote antwoorden en geheugentekort.'],
+    '0.1.18':['Webbestanden blijven laadbaar als de browsersessie verloopt; de toegang tot gegevens blijft beveiligd.'],
+    '0.1.17':['Versieaanduiding afgestemd op Hermesh Web 0.1.20.'],
+    '0.1.16':['Rechtstreekse lokale Connexoon-koppeling met TLS-verificatie.','Rolluiken worden op de achtergrond uitgelezen en alleen ondersteunde opdrachten zijn beschikbaar.'],
+    '0.1.15':['Beheertoegang kan via de fysieke USB-poort worden hersteld zonder de nodegegevens te wissen.'],
     '0.1.14':['Veilige controle op beschikbare gatewayupdates en optionele automatische installatie.','De TLS-identiteit wordt uit privéopslag geladen in plaats van uit openbare firmware.'],
     '0.1.13':['Versieoverzicht voor gateway, webinterface en Android-app bijgewerkt.'],
     '0.1.12':['Schakelopdrachten krijgen een eigen volgnummer.','De gateway onderscheidt wachten, bevestigd en geen bevestiging na de retries.'],
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.'],
+    '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
+    '0.1.44':['Het versieoverzicht beschrijft de TLS-geheugenverbetering in de gateway.'],
+    '0.1.43':['Een tijdelijk mislukte Connexoon-verversing toont dat de gateway opnieuw verbinding maakt.'],
+    '0.1.42':['Een eerdere Connexoon-opdrachtfout blijft niet onbeperkt in de rolluikinstellingen staan.'],
+    '0.1.41':['Bij Signaaljacht blijft de pagina achter het spel op zijn plaats.'],
+    '0.1.40':['Geschikte io-rolluiken hebben een knop voor stille beweging naast Stop. De keuze geldt ook voor de favorietenkaart.'],
+    '0.1.39':['De gatewaystatus staat onder de naam, met tijd en datum eronder.','De dashboardkeuzes voor Rolluiken en Camera hebben rechts uitgelijnde vinkjes.'],
+    '0.1.38':['Een knop voor de eigen achtergrondfoto is direct zichtbaar in Weergave.','Een oudere app toont een duidelijke aanwijzing om galerijtoegang te krijgen.'],
+    '0.1.37':['Beheertoegang wordt na een tijdelijke verbindingsfout opnieuw gecontroleerd.','Beheer toont duidelijk wanneer dit toestel geen hoofdbeheerder is.'],
+    '0.1.36':['De fotoachtergrond opent de galerij rechtstreeks vanuit de Android-app.'],
+    '0.1.35':['Weergave bevat nieuwe achtergrond- en transparantieopties, plus dashboardknoppen per toestel.','De I²C-kaart sluit aan op de input- en outputkaarten.','De gatewaynaam staat bij Systeem en logs.'],
+    '0.1.34':['App-updates staan bij Systeem en logs → Updates.','App delen heeft twee gelijke knoppen, een bevestiging bij kopiëren en een QR-kaart die sluit bij aanraken.','Afmelden en installatie verwijderen staan samen in één beheerkaart.'],
+    '0.1.33':['De APK-downloadlink is ook als scanbare QR-code te tonen.'],
+    '0.1.32':['Beheer kan de nieuwste appversie controleren. Een nieuwere APK verschijnt ook als melding op het dashboard.'],
+    '0.1.31':['Beheer heeft een directe APK-download en een knop om de downloadlink te kopiëren.','De Beheer-pagina heeft compactere toestelregels en gelijkgetrokken marges.'],
+    '0.1.30':['Rolluikfavorieten hebben de Stop-knop linksonder en de schakelaar rechts, met meer ruimte voor de naam.','Lang indrukken en slepen van de vijf dashboardknoppen werkt op telefoons; een korte tik opent de pagina.'],
+    '0.1.29':['Temperatuur en luchtvochtigheid tonen bij aanraken de exacte meting en tijd.','De vijf dashboardknoppen zijn op telefoons betrouwbaarder te verplaatsen door lang indrukken en slepen.','Rolluikfavorieten hebben een schakelaar die vanuit het midden omhoog of omlaag beweegt en een aparte stopknop.'],
+    '0.1.28':['Een gebruikte uitnodigings-QR verdwijnt automatisch uit Beheer.','Uiterlijkopties blijven op een 360-pixel scherm in twee kolommen staan.','Afmelden heeft een rode rand.'],
+    '0.1.27':['Uitnodigings-QR-codes bevatten het gatewayadres zodat de app sneller kan koppelen.'],
+    '0.1.26':['Een gemist stylesheet wordt automatisch opnieuw geladen.','Temperatuur en luchtvochtigheid worden als vloeiende lijnen getekend; onderbrekingen blijven zichtbaar.'],
+    '0.1.25':['Dashboard start met minder gelijktijdige HTTPS-verzoeken.','Vijf navigatieknoppen kunnen per toestel met lang indrukken worden verplaatst.','Een Reolink-camera heeft een eigen pagina met instellingen en beeld.'],
+    '0.1.24':['Favorietenkaart gebruikt hetzelfde transparante kaartmenu als de andere kaarten.','De gatewaystatus krijgt bij het openen voorrang en reageert sneller op een trage verbinding.','Koppelverzoeken staan in de zoekkaart en het zoeken kan worden geannuleerd.'],
+    '0.1.23':['Rolluikkaarten zijn compacter, kunnen per toestel worden versleept en werken ook als favoriet op het dashboard.','De Connexoon-instellingen staan achter de driepuntsknop.','Nodegegevens worden met minder gelijktijdige verzoeken ververst.','Afmelden vraagt een bevestiging met vijf seconden wachttijd.'],
+    '0.1.22':['Versieoverzicht aangevuld met de Connexoon-geheugenverbetering.'],
+    '0.1.21':['De pagina kan na een verlopen aanmelding de opmaak laden en naar het inlogscherm gaan.'],
+    '0.1.20':['Homepage heeft compacte navigatieknoppen.','Gatewaystatus en de melding over tijdelijk ontbrekende nodegegevens staan samen zonder overlap.','De aparte instelling voor houtkachelmeldingen is uit het scherm gehaald.'],
+    '0.1.19':['Rolluikpagina kan de Connexoon rechtstreeks koppelen en gevonden rolluiken bedienen.','Verbindingsgegevens zijn alleen voor de beheerder zichtbaar; het token wordt na opslaan niet teruggestuurd.'],
     '0.1.18':['De wijzigingen van een versie verschijnen direct onder de aangeklikte versiekaart.','Systeem en logs heeft aparte pagina’s voor versies en updates.','Beheer heeft toegang per browser, afmelden en installatie wissen.','Houtkachelmeldingen staan bij Thermostaten.'],
     '0.1.17':['Updatebeschikbaarheid en voortgang bij Systeem en logs.','Een melding verschijnt wanneer nieuwere gatewayfirmware klaarstaat.','Nieuwe node-IO’s beginnen uitgeschakeld; nodeonderdelen openen ingeklapt.'],
     '0.1.16':['Tik op een Hermesh-versie om de wijzigingen van die versie te bekijken.','Eerdere vastgelegde versies zijn in hetzelfde overzicht te kiezen.'],
@@ -861,6 +1678,16 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.27':['De kaartenwidget toont de ingestelde naam van een AHT10-sensor.'],
+    '0.1.26':['De kaartenwidget ondersteunt maximaal 24 kaarten met bladermogelijkheid, versleepbare selectie en de appstijl.'],
+    '0.1.25':['De kaartenwidget ondersteunt uitgangen, rolluiken, klimaat en analoge ingangen.'],
+    '0.1.24':['App-updates starten direct als download op het toestel.','Een foto uit de galerij kan als achtergrond worden gekozen.'],
+    '0.1.23':['De app kan het openbare versiebestand ophalen voor een melding over een nieuwe APK.'],
+    '0.1.22':['De APK-download vanuit Beheer opent de systeembrowser op Android.'],
+    '0.1.21':['De QR-scanner draait mee met een rechtop gehouden telefoon.','Na scannen controleert de app direct het gatewayadres uit de QR-code.'],
+    '0.1.20':['De ontbrekende AndroidX-bibliotheek voor de QR-camera is aan de APK toegevoegd.'],
+    '0.1.19':['De QR-scanner opent zonder de Android-vlag die terugkeer met scanresultaat blokkeerde.','De app vraagt eerst cameratoegang en toont een melding als openen mislukt.','Bij het openen van de scanner pauzeert de app zonder onnodige WebView-cookieopslag.'],
+    '0.1.18':['Uitnodigingen kunnen rechtstreeks met de camera in de Hermesh-app worden gescand.'],
     '0.1.17':['De achtergrond van het opstartplaatje, de lege ruimte eromheen en de systeembalken hebben nu dezelfde donkere kleur.'],
     '0.1.16':['De radiogolven in het opstartscherm bewegen op halve snelheid.','De drie lichtpunten lichten op wanneer een ring ze passeert.'],
     '0.1.15':['Een 2×2 widget voor maximaal vier favoriete schakelaars.','De widget toont bevestiging van de node en ondersteunt pulsuitgangen.'],
@@ -915,13 +1742,11 @@ function renderSystemInfo(info,force=false) {
   // Keep the open version picker in place while periodic system polling runs.
   if(!force && openReleaseComponent && $('system-info').querySelector('[data-version-list]')) return;
   if(!info) { $('system-info').innerHTML='<p>Systeemgegevens niet beschikbaar.</p>'; return; }
-  const versionLabel=$('gateway-version');
-  if(versionLabel) versionLabel.textContent=info.firmwareVersion?`Gateway v${info.firmwareVersion}`:'Gateway';
   const app=info.app||{}, fs=info.filesystem||{}, chip=info.chip||{}, nvs=info.nvs||{};
   const progress=(used,total)=>Number(total)>0?`<progress max="${Number(total)}" value="${Math.min(Number(used)||0,Number(total))}"></progress>`:'';
   const items=[
     `<div class="system-info-item"><small>Gatewayfirmware</small>${versionButton('gateway',info.firmwareVersion,'Hermesh '+(info.firmwareVersion||'onbekend'))}<small>Build ${esc(info.build||'onbekend')}</small></div>`,
-    `<div class="system-info-item"><small>Webinterface</small>${versionButton('web',WEB_UI_VERSION,'Hermesh Web '+WEB_UI_VERSION)}<small>${info.webVersion===WEB_UI_VERSION?'Gateway en webbestanden gelijk':`Gateway verwacht Web ${esc(info.webVersion||'onbekend')}`}</small></div>`,
+    `<div class="system-info-item"><small>Webinterface</small>${versionButton('web',WEB_UI_VERSION,'Hermesh Web '+WEB_UI_VERSION)}<small>${info.webVersion===WEB_UI_VERSION?'Gateway en webbestanden gelijk':`Gatewayfirmware meldt Web ${esc(info.webVersion||'onbekend')}`}</small></div>`,
     `<div class="system-info-item"><small>ESP32-software</small><strong>${esc(chip.model||'onbekend')} · revisie ${esc(chip.revision??'—')}</strong><small>Arduino-ESP32 ${esc(chip.arduinoCore||'onbekend')} · ESP-IDF ${esc(chip.sdk||'onbekend')}</small></div>`,
     `<div class="system-info-item"><small>Flash totaal</small><strong>${formatBytes(chip.flashBytes)}</strong><small>Fysieke flashchip</small></div>`,
     `<div class="system-info-item"><small>Actieve firmwarepartitie</small><strong>${esc(app.activeLabel||'onbekend')} · ${formatBytes(app.usedBytes)} / ${formatBytes(app.activeSlotBytes)}</strong><small>${formatBytes(Math.max(0,(Number(app.activeSlotBytes)||0)-(Number(app.usedBytes)||0)))} vrij · offset ${formatBytes(app.activeOffset)}</small>${progress(app.usedBytes,app.activeSlotBytes)}</div>`,
@@ -1023,7 +1848,6 @@ async function checkDailyReport() {
 }
 setInterval(checkDailyReport,60000);
 $('daily-notification-option').hidden=!navigator.userAgent.includes('HermeshDailyNotifications');
-$('wood-device-option').hidden=!navigator.userAgent.includes('HermeshWoodNotifications');
 
 const resetDialog=document.createElement('dialog');
 resetDialog.className='card-options-dialog';
@@ -1033,7 +1857,7 @@ resetDialog.addEventListener('close',()=>clearInterval(resetTimer));
 resetDialog.addEventListener('cancel',e=>{ if(resetSending) e.preventDefault(); });
 $('install-reset-open').addEventListener('click',()=>{
   if(!isAdmin || resetDialog.open) return;
-  resetDialog.innerHTML=`<h2>Hele installatie wissen?</h2>
+  resetDialog.innerHTML=`<h2>Hele installatie verwijderen?</h2>
     <p>De gateway wordt teruggezet naar de eerste installatie. Deze actie is definitief.</p>
     <button type="button" data-reset-cancel>Annuleren</button>
     <button type="button" class="danger-button" data-reset-prepare>Verder</button>
@@ -1050,13 +1874,13 @@ resetDialog.addEventListener('click',async e=>{
   try {
     const challenge=await request('/api/install/reset/prepare',{});
     if(!resetDialog.open || !button.isConnected) return;
-    status.textContent='Bevestig hieronder om de installatie definitief te wissen.';
-    button.textContent='Definitief wissen';
+    status.textContent='Bevestig hieronder om de installatie definitief te verwijderen.';
+    button.textContent='Definitief verwijderen';
     const wait=Math.max(5,Number(challenge.waitSeconds)||5);
     const unlock=performance.now()+wait*1000;
     const countdown=()=>{
       const left=Math.max(0,Math.ceil((unlock-performance.now())/1000));
-      button.textContent=left?`Definitief wissen (${left})`:'Definitief wissen';
+      button.textContent=left?`Definitief verwijderen (${left})`:'Definitief verwijderen';
       button.disabled=left>0;
       if(!left) clearInterval(resetTimer);
     };
@@ -1084,7 +1908,7 @@ resetDialog.addEventListener('click',async e=>{
 });
 function updateHistoryTitle() {
   const node=lastNodes.find(n=>Number(n.nodeId)===historyNode);
-  $('history-title').textContent=node ? 'Klimaat · '+(node.name||'Node '+node.nodeId) : 'Klimaatgeschiedenis';
+  $('history-title').textContent=node ? 'Klimaat · '+sensorTitle(node) : 'Klimaatgeschiedenis';
 }
 function updateHistoryRange() {
   for(const button of $('history-range').querySelectorAll('[data-hours]'))
@@ -1092,7 +1916,7 @@ function updateHistoryRange() {
 }
 function drawChart(target, data, kind) {
   const el=$(target), points=data.points || [];
-  if(!points.length) { el.innerHTML='<p>Nog geen metingen in deze periode.</p>'; return; }
+  if(!points.length) { historySelections[kind]=null; el.innerHTML='<p>Nog geen metingen in deze periode.</p>'; return; }
   const width=Math.max(300,Math.round(el.clientWidth||500)), height=220;
   const left=48, right=width-12, top=14, bottom=height-45;
   const end=data.now, start=end-historyHours*3600;
@@ -1105,7 +1929,7 @@ function drawChart(target, data, kind) {
   const x=t=>left+(Math.max(start,Math.min(end,t))-start)/(end-start)*(right-left);
   const y=v=>bottom-(v-low)/(high-low)*(bottom-top);
   const fmt=v=>v.toLocaleString('nl-NL',{maximumFractionDigits:1});
-  let grid='', line='', dots='', previous=0;
+  let grid='', line='', dots='';
   for(let i=0;i<=4;i++) {
     const v=low+(high-low)*i/4, yy=y(v);
     grid+=`<line class="chart-grid" x1="${left}" y1="${yy}" x2="${right}" y2="${yy}"/><text class="chart-label" x="${left-7}" y="${yy+4}" text-anchor="end">${fmt(v)}</text>`;
@@ -1118,14 +1942,93 @@ function drawChart(target, data, kind) {
     const day=historyHours>=12?date.toLocaleDateString('nl-NL',{day:'2-digit',month:'2-digit'}):'';
     grid+=`<text class="chart-label" x="${xx}" y="${bottom+19}" text-anchor="${anchor}">${time}${day?`<tspan x="${xx}" dy="15">${day}</tspan>`:''}</text>`;
   }
+  const runs=[];
+  let run=[];
+  const maxGap=Math.max(60,(Number(data.intervalSeconds)||0)*3);
   for(let i=0;i<points.length;i++) {
-    const t=points[i][0], xx=x(t), yy=y(values[i]);
-    line+=(i===0 || t-previous>data.intervalSeconds*1.5?'M':'L')+xx.toFixed(1)+' '+yy.toFixed(1)+' ';
-    if(points.length<3 || i===points.length-1) dots+=`<circle class="chart-dot" cx="${xx}" cy="${yy}" r="3.5"/>`;
-    previous=t;
+    const t=points[i][0];
+    if(run.length && t-run[run.length-1].t>maxGap) { runs.push(run); run=[]; }
+    run.push({t,x:x(t),y:y(values[i])});
+  }
+  if(run.length) runs.push(run);
+  const number=v=>v.toFixed(1);
+  for(const segment of runs) {
+    if(segment.length===1) {
+      dots+=`<circle class="chart-dot" cx="${number(segment[0].x)}" cy="${number(segment[0].y)}" r="3.5"/>`;
+      continue;
+    }
+    line+=`M${number(segment[0].x)} ${number(segment[0].y)} `;
+    for(let i=1;i<segment.length;i++) {
+      const a=segment[i-1], b=segment[i], before=segment[Math.max(0,i-2)], after=segment[Math.min(segment.length-1,i+1)];
+      const dx=b.x-a.x;
+      if(dx<=0) continue;
+      const slopeA=(b.y-before.y)/Math.max(b.x-before.x,0.01);
+      const slopeB=(after.y-a.y)/Math.max(after.x-a.x,0.01);
+      const lo=Math.min(a.y,b.y), hi=Math.max(a.y,b.y);
+      const c1=Math.max(lo,Math.min(hi,a.y+slopeA*dx/3));
+      const c2=Math.max(lo,Math.min(hi,b.y-slopeB*dx/3));
+      line+=`C${number(a.x+dx/3)} ${number(c1)} ${number(b.x-dx/3)} ${number(c2)} ${number(b.x)} ${number(b.y)} `;
+    }
   }
   const unit=kind==='humidity'?'%':'°'+settings.tempUnit;
-  el.innerHTML=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${kind==='humidity'?'Luchtvochtigheid':'Temperatuur'} in ${unit}, afgelopen ${historyHours} uur" class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}</svg>`;
+  const label=kind==='humidity'?'Luchtvochtigheid':'Temperatuur';
+  el.innerHTML=`<div class="chart-readout" role="status" hidden></div>
+    <svg viewBox="0 0 ${width} ${height}" role="slider" tabindex="0" aria-label="${label}: meetpunt kiezen"
+      aria-valuemin="0" aria-valuemax="${points.length-1}" aria-valuenow="0" aria-valuetext="Gebruik de pijltjestoetsen om een meting te kiezen"
+      class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}
+      <line class="chart-cursor" y1="${top}" y2="${bottom}" hidden/><circle class="chart-cursor-dot" r="6" hidden/></svg>
+    <small class="chart-hint">Tik of sleep over de grafiek voor waarde en tijdstip.</small>`;
+  const svg=el.querySelector('svg'), cursor=el.querySelector('.chart-cursor');
+  const marker=el.querySelector('.chart-cursor-dot'), readout=el.querySelector('.chart-readout');
+  const samples=points.map((point,i)=>({time:point[0],value:values[i],x:x(point[0]),y:y(values[i])}));
+  let selectedIndex=-1, dragging=null;
+  const nearestIndex=time=>{
+    let lo=0, hi=samples.length;
+    while(lo<hi) {const mid=(lo+hi)>>1;if(samples[mid].time<time)lo=mid+1;else hi=mid;}
+    if(lo===0) return 0;
+    if(lo===samples.length) return lo-1;
+    return time-samples[lo-1].time<=samples[lo].time-time?lo-1:lo;
+  };
+  const show=index=>{
+    selectedIndex=Math.max(0,Math.min(samples.length-1,index));
+    const sample=samples[selectedIndex];
+    historySelections[kind]=sample.time;
+    cursor.removeAttribute('hidden'); marker.removeAttribute('hidden'); readout.hidden=false;
+    cursor.setAttribute('x1',sample.x); cursor.setAttribute('x2',sample.x);
+    marker.setAttribute('cx',sample.x); marker.setAttribute('cy',sample.y);
+    const value=sample.value.toLocaleString('nl-NL',{minimumFractionDigits:1,maximumFractionDigits:1})+' '+unit;
+    const time=new Date(sample.time*1000).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    readout.textContent=`${value} · ${time}`;
+    readout.style.left=`${Math.max(80,Math.min(el.clientWidth-80,sample.x))}px`;
+    svg.setAttribute('aria-valuenow',String(selectedIndex));
+    svg.setAttribute('aria-valuetext',`${value}, ${time}`);
+  };
+  const chooseAt=clientX=>{
+    const rect=svg.getBoundingClientRect();
+    if(!rect.width) return;
+    const svgX=(clientX-rect.left)*width/rect.width;
+    const time=start+(svgX-left)/(right-left)*(end-start);
+    show(nearestIndex(time));
+  };
+  svg.addEventListener('pointerdown',event=>{
+    if(event.button!==0) return;
+    dragging=event.pointerId; svg.setPointerCapture(event.pointerId);
+    chooseAt(event.clientX);
+  });
+  svg.addEventListener('pointermove',event=>{
+    if(event.pointerType==='mouse' || dragging===event.pointerId) chooseAt(event.clientX);
+  });
+  for(const type of ['pointerup','pointercancel']) svg.addEventListener(type,event=>{
+    if(dragging===event.pointerId) dragging=null;
+  });
+  svg.addEventListener('keydown',event=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    if(event.key==='Home') show(0);
+    else if(event.key==='End') show(samples.length-1);
+    else show((selectedIndex<0?0:selectedIndex)+(event.key==='ArrowRight'?1:-1));
+  });
+  if(historySelections[kind]!==null) show(nearestIndex(historySelections[kind]));
 }
 function drawHistory() {
   if(!historyData || historyNode===null) return;
@@ -1168,6 +2071,7 @@ $('history-range').addEventListener('click',e=>{
   if(!button) return;
   historyHours=Number(button.dataset.hours);
   try { localStorage.setItem('hermeshClimateHours',String(historyHours)); } catch(_) {}
+  historySelections.temperature=null; historySelections.humidity=null;
   historyData=null;
   $('temperature-chart').innerHTML=''; $('humidity-chart').innerHTML='';
   updateHistoryRange(); loadClimateHistory();
@@ -1182,7 +2086,7 @@ async function loadDashboardLayout() {
   const saved=readPreference(dashboardKey);
   if(Array.isArray(saved?.cards) && Array.isArray(saved?.favorites)) {
     dashboardLayout=saved.cards.filter(c=>c && typeof c.id==='string' && isDashboardCard(c.id) && [1,2].includes(c.span));
-    favoriteOrder=[...new Set(saved.favorites.filter(id=>typeof id==='string' && (isIoFavorite(id) || isGroupFavorite(id))))];
+    favoriteOrder=[...new Set(saved.favorites.filter(id=>typeof id==='string' && (isIoFavorite(id) || isGroupFavorite(id) || isShutterFavorite(id))))];
     finishDashboardLoad();
     return;
   }
@@ -1197,10 +2101,20 @@ async function loadDashboardLayout() {
 }
 function finishDashboardLoad() {
   dashboardReady=true;
+  let migrated=false;
+  const legacyShutters=readPreference(shutterFavoriteKey);
+  for(const url of Array.isArray(legacyShutters)?legacyShutters:[]) {
+    if(typeof url!=='string') continue;
+    const id=shutterFavoriteId(url);
+    if(!favoriteOrder.includes(id)) { favoriteOrder.push(id); migrated=true; }
+  }
+  if(migrated) storeDashboard();
   $('dashboard-save-status').textContent='';
   renderNodes(lastNodes);
   renderDashboard(lastNodes);
   if(favoriteOrder.some(isGroupFavorite)) loadFavoriteGroups();
+  if(shuttersData) renderShutters(shuttersData);
+  if(shutterFavorites().length) loadShutters();
 }
 function importLegacyDashboard() {
   if(!legacyDashboard || !nodesFresh || dashboardReady) return;
@@ -1236,8 +2150,8 @@ function renderFavoriteOrder(el) {
   const entries=favoriteEntries(lastNodes);
   const ids=favoriteOrder.filter(id=>entries.has(id));
   el.innerHTML='<small>Volgorde favorieten</small>'+ids.map((id,i)=>{
-    const {n,slot,g}=entries.get(id);
-    return `<div class="favorite-order-row"><span>${g?esc(g.name):name(n,slot)}</span>
+    const {n,slot,g,shutter}=entries.get(id);
+    return `<div class="favorite-order-row"><span>${shutter?esc(shutter.label||'Rolluik'):g?esc(g.name):name(n,slot)}</span>
       <button type="button" data-favorite-move="${id}" data-direction="-1" aria-label="Favoriet eerder" ${i===0?'disabled':''}>↑</button>
       <button type="button" data-favorite-move="${id}" data-direction="1" aria-label="Favoriet later" ${i===ids.length-1?'disabled':''}>↓</button></div>`;
   }).join('');
@@ -1526,46 +2440,64 @@ window.addEventListener('blur',()=>{if(favoritePress) finishFavoritePress(favori
 
 setInterval(()=>{if(!dashboardReady) loadDashboardLayout();},15000);
 
-async function refresh() {
-  if (refreshing || acting) return;
-  refreshing = true;
+let lastNodeResponseAt=0,auxiliaryRefreshing=false;
+let lastThermostatsAt=0,lastUpdateAt=0,lastSystemAt=0;
+async function refreshAuxiliary(status) {
+  if(auxiliaryRefreshing) return;
+  auxiliaryRefreshing=true;
+  const now=Date.now();
   try {
-    const revision=pairSearch.revision, requestedAt=Date.now();
-    const statusRequest=request('/api/status').then(s=>{
-      // Negeer een antwoord dat al onderweg was toen de gebruiker op zoeken tikte.
-      if(revision===pairSearch.revision && !pairSearch.starting) syncPairSearch(s,requestedAt);
-      return s;
-    });
-    const [s,results] = await Promise.all([statusRequest,Promise.allSettled([request('/api/nodes'),request('/api/pending'),
-      location.hash==='#system'?request('/api/logs'):Promise.resolve(null),
-      location.hash==='#versions' || !latestSystemInfo?request('/api/system'):Promise.resolve(null),request('/api/thermostats'),request('/api/update/status')])]);
-    failures = 0;
-    $('connection').className = 'connection online';
-    $('connection-label').textContent = 'Gateway bereikbaar';
-    $('radio').textContent = s.radioReady ? 'RFM95 gereed' : 'Niet gereed';
-    if(results[4].status==='fulfilled') applyThermostats(results[4].value);
-    if (results[0].status === 'fulfilled') {
-      lastNodes=results[0].value; watchCommands(lastNodes); renderNodes(lastNodes); renderDashboard(lastNodes); renderSystem(lastNodes); setNodesFresh(true);
-      importLegacyDashboard();
+    if(location.hash==='#nodes' || status.pairSearchActive || pendingCount>0) {
+      try {
+        const pending=await request('/api/pending',undefined,7000);
+        pendingCount=pending.length;renderPendingPanel();
+        setHTML($('pending'),pending.map(n=>`<div class="item"><span>Node ${n.nodeId} · RSSI ${n.rssi} dBm</span><span class="controls"><button data-approve="${n.nodeId}">Accepteren</button><button data-reject="${n.nodeId}">Afwijzen</button></span></div>`).join('') || (status.pairSearchActive?'Wachten op pairingverzoeken…':'Geen openstaande pairingverzoeken'));
+      } catch(_) {}
     }
-    else setNodesFresh(false);
-    if (results[1].status === 'fulfilled') {
-      const pending = results[1].value;
-      setHTML($('pending'), pending.map(n=>`<div class="item"><span>Node ${n.nodeId} · RSSI ${n.rssi} dBm</span><span class="controls"><button data-approve="${n.nodeId}">Accepteren</button><button data-reject="${n.nodeId}">Afwijzen</button></span></div>`).join('') || (s.pairSearchActive?'Wachten op pairingverzoeken…':'Geen openstaande pairingverzoeken'));
+    if(now-lastThermostatsAt>=30000) {
+      try { applyThermostats(await request('/api/thermostats',undefined,7000));lastThermostatsAt=Date.now(); } catch(_) {}
     }
-    if (results[2].status === 'fulfilled' && results[2].value) $('logs').textContent = results[2].value.join('\n');
-    if (results[3].status === 'fulfilled' && results[3].value) renderSystemInfo(results[3].value);
-    if (results[5].status === 'fulfilled') renderUpdateStatus(results[5].value);
-  } catch (error) {
-    setNodesFresh(false);
-    if (++failures >= 2) {
-      $('connection').className = 'connection offline';
-      $('connection-label').textContent = error.name === 'AbortError'
-        ? 'Gateway reageert te langzaam' : error.message?.startsWith('HTTP ')
-        ? 'Gatewayfout ' + error.message.slice(5) : 'Gateway niet bereikbaar';
-      $('radio').textContent = 'Onbekend';
+    if(location.hash==='#system') {
+      try { $('logs').textContent=(await request('/api/logs',undefined,7000)).join('\n'); } catch(_) {}
     }
-  } finally { refreshing = false; }
+    if((location.hash==='#versions' || !latestSystemInfo) && now-lastSystemAt>=30000) {
+      try { renderSystemInfo(await request('/api/system',undefined,7000));lastSystemAt=Date.now(); } catch(_) {}
+    }
+    if((location.hash==='#updates' || now-lastUpdateAt>=60000)) {
+      try { renderUpdateStatus(await request('/api/update/status',undefined,7000));lastUpdateAt=Date.now(); } catch(_) {}
+    }
+  } finally { auxiliaryRefreshing=false; }
+}
+async function refresh(includeAuxiliary=true) {
+  if(refreshing || acting) return;
+  refreshing=true;
+  try {
+    const revision=pairSearch.revision,requestedAt=Date.now();
+    const status=await request('/api/status',undefined,8000);
+    if(revision===pairSearch.revision && !pairSearch.starting && !pairSearch.canceling) syncPairSearch(status,requestedAt);
+    failures=0;
+    $('connection').className='connection online';
+    $('connection-label').textContent='Gateway bereikbaar';
+    $('radio').textContent=status.radioReady?'RFM95 gereed':'Niet gereed';
+    try {
+      lastNodes=await request('/api/nodes',undefined,10000);
+      lastNodeResponseAt=Date.now();
+      watchCommands(lastNodes);renderNodes(lastNodes);renderDashboard(lastNodes);renderSystem(lastNodes);
+      setNodesFresh(true);importLegacyDashboard();
+    } catch(_) {
+      if(Date.now()-lastNodeResponseAt>30000) setNodesFresh(false);
+    }
+    if(includeAuxiliary) refreshAuxiliary(status);
+  } catch(error) {
+    if(Date.now()-lastNodeResponseAt>30000) setNodesFresh(false);
+    if(!lastNodeResponseAt && failures===0) $('connection-label').textContent='Gateway reageert langzaam';
+    if(++failures>=2) {
+      $('connection').className='connection offline';
+      $('connection-label').textContent=error.name==='AbortError'?'Gateway reageert te langzaam':
+        error.message?.startsWith('HTTP ')?'Gatewayfout '+error.message.slice(5):'Gateway niet bereikbaar';
+      $('radio').textContent='Onbekend';
+    }
+  } finally { refreshing=false; }
 }
 // Houd bewerkingen per formulier bij, zodat verversen geen invoer overschrijft.
 const saveStates = new WeakMap();
@@ -1586,6 +2518,8 @@ function saveValues(group) {
       return ['/api/node/config',{nodeId:id,slot:group.dataset.slot,enabled:group.querySelector('.enabled').checked?'1':'0',name:group.querySelector('.io-name').value.trim()}];
     case 'aht':
       return ['/api/node/aht-interval',{nodeId:id,seconds:group.querySelector('.aht-interval').value}];
+    case 'sensor':
+      return ['/api/node/sensor-name',{nodeId:id,address:group.dataset.address,name:group.querySelector('.sensor-name').value.trim()}];
     case 'mode': {
       const duration=group.querySelector('.duration');
       if(!duration.validity.valid || !duration.value) return null;
@@ -1678,7 +2612,7 @@ document.addEventListener('input', e=>{
   const io=e.target.closest('.io-fields');
   if(e.target.matches('.io-name')) return;
   if(io) updateIoEditor(io);
-  if(e.target===$('setting-transparency')) setAppearance(appearanceValues());
+  if(e.target===$('setting-transparency') || e.target===$('setting-button-transparency')) setAppearance(appearanceValues());
   if(group && !e.target.matches('select, input[type=checkbox]')) queueSave(group);
 });
 document.addEventListener('change', e=>{
@@ -1783,6 +2717,25 @@ pairSearchButton.addEventListener('click',async()=>{
     refresh();
   }
 });
+pairCancelButton.addEventListener('click',async()=>{
+  if(!pairSearch.active || pairSearch.canceling) return;
+  pairSearch.canceling=true;
+  pairSearch.revision++;
+  renderPairSearchState();
+  try {
+    await request('/api/pair/cancel',{});
+    pairSearch.active=false;
+    pairSearch.endAt=0;
+    gatewayFeedback('Zoeken naar nodes geannuleerd');
+  } catch(error) {
+    notice('Zoeken annuleren mislukt · '+error.message,true);
+  } finally {
+    pairSearch.canceling=false;
+    pairSearch.revision++;
+    renderPairSearchState();
+    refresh();
+  }
+});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && location.hash==='#nodes') {
     if(pairSearch.endAt) renderPairSearchState();
@@ -1792,10 +2745,16 @@ document.addEventListener('visibilitychange',()=>{
 async function startDashboard() {
   syncAppearanceFields(displayPreferences(deviceAppearance || gatewaySettings));
   if(deviceAppearance) applyDisplaySettings();
-  await Promise.allSettled([loadSettings().then(loadDashboardLayout),refresh()]);
+  await refresh(false);
+  await loadSettings();
+  await loadDashboardLayout();
+  await loadBrowserAccess();
+  cameraStarted=true;
+  if(location.hash==='#camera') loadCamera();
   checkDailyReport();
 }
 startDashboard(); setInterval(refresh, 10000);
+setInterval(()=>{if(cameraStarted && location.hash==='#camera' && !document.hidden)loadCamera();},5000);
 
 function autoNode(id) { return lastNodes.find(n=>Number(n.nodeId)===Number(id)); }
 function autoIoLabel(id,slot) {
@@ -1914,7 +2873,7 @@ function sourceOptions(trigger,selected='') {
   return lastNodes.filter(n=>!n.revoked && n.paired!==false).map(n=>{
     if(trigger===0) return [0,1,2,3].map(slot=>option(n.nodeId+':'+slot,autoIoLabel(n.nodeId,slot),selected)).join('');
     if(!n.i2cEnabled || !((n.i2cAddresses||[]).includes(0x38) || n.temperatureC!=null)) return '';
-    return option(n.nodeId,(n.name||'Node '+n.nodeId)+' · '+(trigger===1?'Temperatuur':'Luchtvochtigheid'),selected);
+    return option(n.nodeId,sensorChoiceLabel(n)+' · '+(trigger===1?'Temperatuur':'Luchtvochtigheid'),selected);
   }).join('');
 }
 function targetOptions(selected='') {
@@ -2065,7 +3024,7 @@ function measuredDialText(t,nodes) {
   const sensor=nodes.find(n=>Number(n.nodeId)===(t.woodActive?t.woodSensor:t.sensor));
   return sensor?.temperatureC==null?'Geen recente meting':
     'Huidige temp. '+dialNumber(halfTemperature(displayTemperature(sensor.temperatureC)))+' °'+settings.tempUnit+
-    (t.woodActive?' · '+(sensor.name||'tweede sensor'):'');
+    (t.woodActive?' · '+sensorTitle(sensor):'');
 }
 function compactMeasuredDialText(t,nodes) {
   return measuredDialText(t,nodes).replace('Huidige temp.','Nu').replace('Geen recente meting','Geen meting');
@@ -2237,7 +3196,7 @@ function renderThermostatList() {
   if(!thermostatData) { setHTML(list,'<p>Thermostaatgegevens niet beschikbaar.</p>'); return; }
   setHTML(list,thermostatData.items.map(t=>`<article class="automation-card"><div class="automation-card-head"><strong>${esc(t.name)}</strong>
     <span class="auto-state">${esc(thermostatState(t))}</span></div><p>${t.mode?'Koelen':'Verwarmen'} · ${formatTemperature(t.target10/10)}${t.woodSensor?` · Houtkachel: ${t.woodActive?'actief':t.woodSelection===1?'automatisch':t.woodSelection===2?'aan':'uit'}`:''}</p>
-    <small>Sensor · ${esc(autoNode(t.sensor)?.name||'Node '+t.sensor)} · Uitgang · ${esc(autoOutputLabel(t.outputNode,t.output))}</small>
+    <small>Sensor · ${esc(sensorTitle(autoNode(t.sensor)))} · Uitgang · ${esc(autoOutputLabel(t.outputNode,t.output))}</small>
     <div class="automation-actions"><button type="button" data-thermo-toggle="${t.id}">${t.enabled?'Uitschakelen':'Inschakelen'}</button>
     <button type="button" data-thermo-edit="${t.id}" ${t.enabled?'disabled':''}>Bewerken</button>
     <button type="button" data-thermo-delete="${t.id}" ${t.enabled?'disabled':''}>Verwijderen</button></div></article>`).join('') ||
@@ -2282,7 +3241,7 @@ async function thermostatEditor(t) {
   thermostatEditing=true; el.hidden=false;
   el.innerHTML=`<form id="thermostat-form" data-id="${t?.id||0}" data-wood-selection="${t?.woodSelection??1}"><h3>${t?'Thermostaat bewerken':'Thermostaat toevoegen'}</h3>
     <label>Naam <input name="name" required maxlength="24" value="${esc(t?.name||'')}"></label>
-    <label>Temperatuursensor <select name="sensor" required>${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.sensor)).join('')}</select></label>
+    <label>Temperatuursensor <select name="sensor" required>${sensors.map(n=>option(n.nodeId,sensorChoiceLabel(n),t?.sensor)).join('')}</select></label>
     <label>Uitgang <select name="output" required>${outputOptions}</select></label>
     ${t?'<small>Bij verplaatsen moeten de oude en nieuwe uitgang online en bevestigd uit zijn.</small>':''}
     <label>Modus <select name="mode">${option(0,'Verwarmen',t?.mode??0)}${option(1,'Koelen',t?.mode??0)}</select></label>
@@ -2293,7 +3252,7 @@ async function thermostatEditor(t) {
     <fieldset class="wood-settings"><legend>Houtkachelstand</legend>
       <label class="wood-enable"><input name="woodEnabled" type="checkbox" ${t?.woodSensor?'checked':''}> Gebruik een tweede sensor wanneer de houtkachel aan is</label>
       <div data-wood-settings ${t?.woodSensor?'':'hidden'}>
-        <label>Tweede temperatuursensor <select name="woodSensor">${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.woodSensor)).join('')}</select></label>
+        <label>Tweede temperatuursensor <select name="woodSensor">${sensors.map(n=>option(n.nodeId,sensorChoiceLabel(n),t?.woodSensor)).join('')}</select></label>
         <label>Vaste CV-temperatuur (°C) <input name="woodTarget" type="number" min="5" max="35" step="0.1" value="${(t?.woodTarget10??170)/10}"></label>
         <div class="wood-thresholds"><label>Automatisch aan vanaf (°C) <input name="woodOn" type="number" min="5" max="35" step="0.1" value="${(t?.woodOn10??250)/10}"></label>
         <label>Terug onder (°C) <input name="woodOff" type="number" min="5" max="35" step="0.1" value="${(t?.woodOff10??230)/10}"></label></div>
@@ -2451,6 +3410,41 @@ document.addEventListener('keydown',e=>{
   if(!(e.key in values)) return;
   e.preventDefault(); cancelThermostatStep(id); commitDial(id,values[e.key]);
 });
+const signalGame=$('signal-game'), signalCells=[];
+let signalScore=0,signalTarget=-1,signalEnd=0,signalTimer=0,gearTaps=0,lastGearTap=0;
+for(let i=0;i<9;i++) {
+  const cell=document.createElement('button');cell.type='button';cell.setAttribute('aria-label','Signaal '+(i+1));
+  cell.addEventListener('click',()=>{
+    if(Date.now()>=signalEnd || i!==signalTarget) return;
+    signalScore++;$('signal-game-score').textContent=signalScore;
+    signalTarget=(signalTarget+1+Math.floor(Math.random()*8))%9;
+    signalCells.forEach((c,n)=>c.classList.toggle('active',n===signalTarget));
+  });
+  $('signal-game-grid').append(cell);signalCells.push(cell);
+}
+function stopSignalGame() {
+  clearInterval(signalTimer);signalTimer=0;signalTarget=-1;
+  signalCells.forEach(cell=>cell.classList.remove('active'));
+  if(signalScore>Number(localStorage.getItem('hermeshSignalBest')||0)) localStorage.setItem('hermeshSignalBest',String(signalScore));
+  $('signal-game-best').textContent=localStorage.getItem('hermeshSignalBest')||'0';
+}
+function startSignalGame() {
+  stopSignalGame();signalScore=0;signalEnd=Date.now()+20000;
+  $('signal-game-score').textContent='0';$('signal-game-time').textContent='20';
+  signalTarget=Math.floor(Math.random()*9);signalCells[signalTarget].classList.add('active');
+  signalTimer=setInterval(()=>{
+    const remaining=Math.max(0,Math.ceil((signalEnd-Date.now())/1000));
+    $('signal-game-time').textContent=remaining;
+    if(remaining===0) stopSignalGame();
+  },200);
+}
+document.querySelector('.settings-link').addEventListener('click',event=>{
+  const now=Date.now();gearTaps=now-lastGearTap<1400?gearTaps+1:1;lastGearTap=now;
+  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();document.documentElement.classList.add('signal-game-open');startSignalGame();}
+});
+$('signal-game-start').addEventListener('click',startSignalGame);
+$('signal-game-close').addEventListener('click',()=>signalGame.close());
+signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='thermostat-form') return;
   e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);

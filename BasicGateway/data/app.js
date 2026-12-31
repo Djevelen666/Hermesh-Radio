@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.40';
+const WEB_UI_VERSION = '0.1.41';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -1586,6 +1586,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.27':['De stille Somfy-opdrachten worden ook herkend wanneer Connexoon één parameter meldt.','Een seriële diagnose kan de beschikbare stille Somfy-opdrachten veilig tonen.'],
     '0.1.26':['Geschikte io-rolluiken kunnen via Connexoon op stille snelheid bewegen.'],
     '0.1.25':['De beheerpagina kan zien wanneer een uitnodiging is gebruikt of verlopen, zodat de QR-code verdwijnt.'],
     '0.1.24':['Een gescande uitnodiging toont een koppelstatus in plaats van het handmatige codescherm.'],
@@ -1604,6 +1605,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.41':['Bij Signaaljacht blijft de pagina achter het spel op zijn plaats.'],
     '0.1.40':['Geschikte io-rolluiken hebben een knop voor stille beweging naast Stop. De keuze geldt ook voor de favorietenkaart.'],
     '0.1.39':['De gatewaystatus staat onder de naam, met tijd en datum eronder.','De dashboardkeuzes voor Rolluiken en Camera hebben rechts uitgelijnde vinkjes.'],
     '0.1.38':['Een knop voor de eigen achtergrondfoto is direct zichtbaar in Weergave.','Een oudere app toont een duidelijke aanwijzing om galerijtoegang te krijgen.'],
@@ -3390,11 +3392,11 @@ function startSignalGame() {
 }
 document.querySelector('.settings-link').addEventListener('click',event=>{
   const now=Date.now();gearTaps=now-lastGearTap<1400?gearTaps+1:1;lastGearTap=now;
-  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();startSignalGame();}
+  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();document.documentElement.classList.add('signal-game-open');startSignalGame();}
 });
 $('signal-game-start').addEventListener('click',startSignalGame);
 $('signal-game-close').addEventListener('click',()=>signalGame.close());
-signalGame.addEventListener('close',stopSignalGame);
+signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='thermostat-form') return;
   e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);

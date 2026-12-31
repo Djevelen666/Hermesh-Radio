@@ -294,6 +294,8 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 #gateway-settings label{display:grid;gap:6px;max-width:380px}
 #gateway-settings input{font:inherit;padding:8px;min-height:44px;width:100%;box-sizing:border-box}
 .signal-game{width:min(92vw,400px);background:var(--hm-panel);color:var(--hm-input-text,#fff);border:1px solid var(--hm-accent);border-radius:var(--hm-radius);box-shadow:0 0 32px color-mix(in srgb,var(--hm-accent) 35%,transparent)}
+.signal-game-open,.signal-game-open body{overflow:hidden;overscroll-behavior:none}
+.signal-game{max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
 .signal-game::backdrop{background:#000b}
 .signal-game-head,.signal-game-stats{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .signal-game-head h2{margin:0}

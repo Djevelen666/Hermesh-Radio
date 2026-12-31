@@ -190,6 +190,9 @@ void loop() {
       if(serialLine.startsWith("webfile ")) {
         usbWeb.start(LittleFS,serialLine);serialLine="";continue;
       }
+      if(serialLine=="somfy-caps") {
+        Serial.println(web.requestConnexoonCapabilityDiagnostic()?F("SOMFY CAP aangevraagd"):F("SOMFY CAP niet geconfigureerd"));
+      }
       if(serialLine=="usb-admin-recover") {
         String newCode;
         if(web.rotateAdminFromUsb(newCode)) {

@@ -228,6 +228,14 @@ bool HMConnexoon::requestRefresh() {
   return configured;
 }
 
+bool HMConnexoon::requestCapabilityDiagnostic() {
+  xSemaphoreTake(_lock,portMAX_DELAY);
+  const bool configured=_config.token.length()>0;
+  if(configured) { _diagnosticRequested=true; _refreshRequested=true; }
+  xSemaphoreGive(_lock);
+  return configured;
+}
+
 bool HMConnexoon::queueCommand(const String& deviceUrl,const String& action,int position,bool slow,String& error) {
   Command command={};
   xSemaphoreTake(_lock,portMAX_DELAY);
@@ -284,15 +292,23 @@ void HMConnexoon::run() {
     xSemaphoreTake(_lock,portMAX_DELAY);
     Config config=_config;
     bool refresh=_refreshRequested;
+    bool diagnostic=_diagnosticRequested;
     bool due=(uint32_t)(millis()-lastAttempt)>=REFRESH_MS;
-    if(config.token.length() && (refresh || due)) _refreshRequested=false;
+    if(config.token.length() && (refresh || due)) { _refreshRequested=false; _diagnosticRequested=false; }
     xSemaphoreGive(_lock);
     if(!config.token.length() || (!refresh && !due)) continue;
     lastAttempt=millis();
     Shutter found[MAX_SHUTTERS];
     uint8_t count=0;
     String error;
-    bool ok=fetchDevices(config,found,count,error);
+    bool ok=fetchDevices(config,found,count,error,diagnostic);
+    if(diagnostic) {
+      uint8_t slowCount=0;
+      if(ok) for(uint8_t i=0;i<count;i++) if(found[i].canSlow) slowCount++;
+      Serial.print(F("SOMFY CAP uitlezen "));
+      Serial.print(ok?F("geslaagd, rolluiken="):F("mislukt, rolluiken="));
+      Serial.print(count);Serial.print(F(" stil="));Serial.println(slowCount);
+    }
     xSemaphoreTake(_lock,portMAX_DELAY);
     // A changed configuration must never be overwritten by an in-flight reply.
     if(config.ip==_config.ip && config.pin==_config.pin && config.token==_config.token) {
@@ -308,7 +324,7 @@ void HMConnexoon::run() {
   }
 }
 
-bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& count,String& error) {
+bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& count,String& error,bool diagnostic) {
   HttpBody body(MAX_DEVICE_RESPONSE);
   if(!request(config.ip,config.pin,config.token,"/setup/devices",nullptr,body,error)) return false;
   JsonDocument filter;
@@ -341,14 +357,20 @@ bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& coun
     bool up=false,down=false;
     for(JsonObjectConst definition : device["definition"]["commands"].as<JsonArrayConst>()) {
       String name=definition["commandName"] | "";
+      if(diagnostic && name.indexOf("LinearSpeed")>=0) {
+        Serial.print(F("SOMFY CAP "));Serial.print(count+1);
+        Serial.print(' ');Serial.print(ui);Serial.print(' ');
+        Serial.print(name);Serial.print('(');
+        Serial.print(definition["nparams"] | -1);Serial.println(')');
+      }
       if(name=="open") { shutter.canOpen=true; shutter.openCommand="open"; }
       else if(name=="close") { shutter.canClose=true; shutter.closeCommand="close"; }
       else if(name=="up") up=true;
       else if(name=="down") down=true;
       else if(name=="stop") shutter.canStop=true;
       else if(name=="setClosure") shutter.canPosition=true;
-      else if(name=="setClosureAndLinearSpeed" && (definition["nparams"] | 0)==2) shutter.canSlowClosure=true;
-      else if(name=="setPositionAndLinearSpeed" && (definition["nparams"] | 0)==2) shutter.canSlowPosition=true;
+      else if(name=="setClosureAndLinearSpeed" && (definition["nparams"] | 0)>=1) shutter.canSlowClosure=true;
+      else if(name=="setPositionAndLinearSpeed" && (definition["nparams"] | 0)>=1) shutter.canSlowPosition=true;
     }
     shutter.canSlow=shutter.canSlowClosure || shutter.canSlowPosition;
     if(!shutter.canOpen && up) { shutter.canOpen=true; shutter.openCommand="up"; }

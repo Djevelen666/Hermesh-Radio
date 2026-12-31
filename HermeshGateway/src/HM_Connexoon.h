@@ -15,6 +15,7 @@ public:
   String devicesJson();
   bool configure(const String& ip, const String& pin, const String& token, String& error);
   bool requestRefresh();
+  bool requestCapabilityDiagnostic();
   bool queueCommand(const String& deviceUrl, const String& action, int position, bool slow, String& error);
 
 private:
@@ -37,12 +38,12 @@ private:
   Shutter _shutters[MAX_SHUTTERS];
   uint8_t _count = 0;
   String _error, _lastCommandError;
-  bool _refreshRequested = false, _ready = false;
+  bool _refreshRequested = false, _diagnosticRequested = false, _ready = false;
   uint32_t _lastSync = 0;
 
   bool saveConfig(const Config& next);
   static void taskEntry(void* context);
   void run();
-  bool fetchDevices(const Config& config, Shutter* found, uint8_t& count, String& error);
+  bool fetchDevices(const Config& config, Shutter* found, uint8_t& count, String& error, bool diagnostic);
   bool execute(const Config& config, const Command& command, String& error);
 };

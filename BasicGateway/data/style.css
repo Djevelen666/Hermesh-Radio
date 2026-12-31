@@ -551,8 +551,10 @@ body>header{gap:16px;align-items:flex-start}
 .shutter-slider-wrap{margin:0 24px 8px}
 .shutter-range{width:100%;margin:0;accent-color:var(--hm-accent)}
 .shutter-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.shutter-actions.has-slow{grid-template-columns:repeat(4,minmax(0,1fr))}
 .shutter-actions button{min-width:0;min-height:40px;padding:5px 3px;white-space:nowrap;font-size:clamp(.76rem,2.4vw,.9rem)}
 .shutter-actions button:disabled{opacity:.65}
+.shutter-slow.selected{background:var(--hm-accent);color:#fff;border-color:var(--hm-accent)}
 .shutter-favorite-row{display:grid;grid-template-columns:minmax(0,1fr) 40px;align-items:end;gap:8px}
 .shutter-favorite-row .io-info{display:flex;flex-direction:column;align-self:stretch;min-width:0;min-height:76px}
 .shutter-favorite-row .io-info b{display:block;line-height:1.15}
@@ -569,8 +571,10 @@ body>header{gap:16px;align-items:flex-start}
   transform:translateY(calc(-50% + var(--rocker-shift,0px)));transition:transform .12s,background .12s}
 .shutter-rocker[data-dragging] .rocker-thumb{transition:none}
 .shutter-rocker[data-direction] .rocker-thumb{background:var(--hm-accent)}
-.favorite-row .shutter-favorite-row .shutter-stop{align-self:flex-end;margin-top:auto;flex:none;width:38px;min-width:38px;min-height:44px;padding:0;
+.shutter-favorite-actions{display:flex;gap:4px;margin-top:auto;align-items:end}
+.favorite-row .shutter-favorite-row .shutter-stop,.favorite-row .shutter-favorite-row .shutter-slow{flex:none;width:38px;min-width:38px;min-height:44px;padding:0;
   border:1px solid var(--hm-border);border-radius:9px;background:var(--hm-subtle);color:inherit;font-size:1rem}
+.favorite-row .shutter-favorite-row .shutter-slow.selected{background:var(--hm-accent);color:#fff;border-color:var(--hm-accent)}
 .favorite-row .shutter-favorite-row button:disabled{opacity:.45;cursor:not-allowed}
 .shutters-config-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 .shutters-config-form label{display:grid;gap:6px;min-width:0;font-weight:600}

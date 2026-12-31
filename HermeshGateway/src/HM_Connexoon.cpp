@@ -212,6 +212,7 @@ String HMConnexoon::devicesJson() {
     item["canClose"]=shutter.canClose;
     item["canStop"]=shutter.canStop;
     item["canPosition"]=shutter.canPosition;
+    item["canSlow"]=shutter.canSlow;
   }
   String json;
   serializeJson(data,json);
@@ -227,7 +228,7 @@ bool HMConnexoon::requestRefresh() {
   return configured;
 }
 
-bool HMConnexoon::queueCommand(const String& deviceUrl,const String& action,int position,String& error) {
+bool HMConnexoon::queueCommand(const String& deviceUrl,const String& action,int position,bool slow,String& error) {
   Command command={};
   xSemaphoreTake(_lock,portMAX_DELAY);
   if(!_ready) { error="Connexoon-gegevens zijn niet actueel"; xSemaphoreGive(_lock); return false; }
@@ -242,9 +243,22 @@ bool HMConnexoon::queueCommand(const String& deviceUrl,const String& action,int 
   else if(action=="stop" && shutter->canStop) name="stop";
   else if(action=="position" && shutter->canPosition && position>=0 && position<=100) name="setClosure";
   if(!name.length()) { error="Actie niet ondersteund door dit rolluik"; xSemaphoreGive(_lock); return false; }
+  if(slow) {
+    if(!shutter->canSlow || action=="stop") {
+      error="Stille modus niet ondersteund door dit rolluik"; xSemaphoreGive(_lock); return false;
+    }
+    const int closure=action=="open"?0:action=="close"?100:position;
+    if((closure==0 && shutter->canSlowPosition) || !shutter->canSlowClosure) {
+      name="setPositionAndLinearSpeed";
+      position=100-closure;
+    } else {
+      name="setClosureAndLinearSpeed";
+      position=closure;
+    }
+  }
   strlcpy(command.url,deviceUrl.c_str(),sizeof(command.url));
   strlcpy(command.name,name.c_str(),sizeof(command.name));
-  command.position=action=="position"?position:-1;
+  command.position=(action=="position" || slow)?position:-1;
   xSemaphoreGive(_lock);
   if(xQueueSend(_commands,&command,0)!=pdTRUE) { error="Connexoon-wachtrij vol"; return false; }
   return true;
@@ -304,6 +318,7 @@ bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& coun
   item["available"]=true;
   item["definition"]["uiClass"]=true;
   item["definition"]["commands"][0]["commandName"]=true;
+  item["definition"]["commands"][0]["nparams"]=true;
   item["states"][0]["name"]=true;
   item["states"][0]["value"]=true;
   JsonDocument document;
@@ -332,7 +347,10 @@ bool HMConnexoon::fetchDevices(const Config& config,Shutter* found,uint8_t& coun
       else if(name=="down") down=true;
       else if(name=="stop") shutter.canStop=true;
       else if(name=="setClosure") shutter.canPosition=true;
+      else if(name=="setClosureAndLinearSpeed" && (definition["nparams"] | 0)==2) shutter.canSlowClosure=true;
+      else if(name=="setPositionAndLinearSpeed" && (definition["nparams"] | 0)==2) shutter.canSlowPosition=true;
     }
+    shutter.canSlow=shutter.canSlowClosure || shutter.canSlowPosition;
     if(!shutter.canOpen && up) { shutter.canOpen=true; shutter.openCommand="up"; }
     if(!shutter.canClose && down) { shutter.canClose=true; shutter.closeCommand="down"; }
     if(shutter.canOpen || shutter.canClose || shutter.canPosition) found[count++]=shutter;
@@ -347,7 +365,12 @@ bool HMConnexoon::execute(const Config& config,const Command& command,String& er
   action["deviceURL"]=command.url;
   JsonObject instruction=action["commands"].to<JsonArray>().add<JsonObject>();
   instruction["name"]=command.name;
-  if(command.position>=0) instruction["parameters"].to<JsonArray>().add(command.position);
+  if(command.position>=0) {
+    JsonArray parameters=instruction["parameters"].to<JsonArray>();
+    parameters.add(command.position);
+    if(strcmp(command.name,"setClosureAndLinearSpeed")==0 ||
+       strcmp(command.name,"setPositionAndLinearSpeed")==0) parameters.add("lowspeed");
+  }
   String payload;
   HttpBody answer(MAX_COMMAND_RESPONSE);
   serializeJson(document,payload);

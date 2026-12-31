@@ -15,7 +15,7 @@ public:
   String devicesJson();
   bool configure(const String& ip, const String& pin, const String& token, String& error);
   bool requestRefresh();
-  bool queueCommand(const String& deviceUrl, const String& action, int position, String& error);
+  bool queueCommand(const String& deviceUrl, const String& action, int position, bool slow, String& error);
 
 private:
   static constexpr uint8_t MAX_SHUTTERS = 24;
@@ -24,10 +24,11 @@ private:
     String url, label;
     int closure = -1;
     bool available = false, canOpen = false, canClose = false;
-    bool canStop = false, canPosition = false;
+    bool canStop = false, canPosition = false, canSlow = false;
+    bool canSlowClosure = false, canSlowPosition = false;
     String openCommand, closeCommand;
   };
-  struct Command { char url[128]; char name[16]; int position; };
+  struct Command { char url[128]; char name[32]; int position; };
 
   fs::FS* _fs = nullptr;
   SemaphoreHandle_t _lock = nullptr;

@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.39';
+const WEB_UI_VERSION = '0.1.40';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -89,6 +89,7 @@ let cameraStarted=false,cameraLoading=false;
 const shutterFavoriteKey='hermeshShutterFavoritesV1';
 const shutterOrderKey='hermeshShutterOrderV1';
 const shutterWidthsKey='hermeshShutterWidthsV1';
+const shutterSpeedKey='hermeshShutterSlowV1';
 // Alleen de stylingkeuzelijsten blijven als zwevende menu's werken.
 function placeMenuPanel(anchor, panel, preferredWidth, heightLimit) {
   const r=anchor.getBoundingClientRect();
@@ -226,7 +227,7 @@ function writePreference(key,value) {
 }
 function clearInstallationPreferences() {
   try {
-    for(const key of [appearanceKey,backgroundImageKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,
+    for(const key of [appearanceKey,backgroundImageKey,dashboardKey,navOrderKey,installationKey,dailySeenKey,shutterFavoriteKey,shutterOrderKey,shutterWidthsKey,shutterSpeedKey,
       'hermeshMobileCardWidthsV1','hermeshClimateHours','hermeshThermostatHours']) localStorage.removeItem(key);
   } catch(_) {}
 }
@@ -954,6 +955,17 @@ function sortedShutters(devices) {
   return [...devices].sort((a,b)=>(order.get(a.url)??Infinity)-(order.get(b.url)??Infinity));
 }
 let shutterPress=null, shutterRockerDrag=null;
+function shutterSlow(url) {
+  return !!shuttersData?.devices?.find(item=>item.url===url)?.canSlow && !!(readPreference(shutterSpeedKey)||{})[url];
+}
+function toggleShutterSlow(url) {
+  const shutter=shuttersData?.devices?.find(item=>item.url===url);
+  if(!shutter?.canSlow) return;
+  const settings=readPreference(shutterSpeedKey)||{};
+  settings[url]=!settings[url];
+  if(!writePreference(shutterSpeedKey,settings)) { gatewayFeedback('Snelheidskeuze niet opgeslagen',true); return; }
+  renderShutters(shuttersData);
+}
 function renderShutters(data) {
   shuttersData=data;
   const configured=!!data.configured, ready=!!data.ready;
@@ -971,15 +983,17 @@ function renderShutters(data) {
     const closure=Number.isInteger(device.closure)&&device.closure>=0&&device.closure<=100?device.closure:null;
     const active=ready && device.available;
     const favorite=favorites.includes(device.url);
+    const slow=!!device.canSlow && shutterSlow(device.url);
     const span=[1,2].includes(widths[device.url])?` data-span="${widths[device.url]}"`:'';
     return `<article class="shutter-card" data-shutter-url="${url}"${span}>
       <div class="shutter-card-head"><div class="shutter-identity"><h3>${label}</h3>${device.available?'':'<small>Tijdelijk offline</small>'}</div>
       <div class="shutter-card-meta"><span class="shutter-position">${closure===null?'–':closure+'%'}</span>
       <button type="button" class="shutter-star ${favorite?'selected':''}" data-shutter-favorite="${url}" aria-pressed="${favorite}" aria-label="${favorite?'Verwijder uit favorieten':'Maak favoriet'}" ${dashboardReady?'':'disabled'}>${favorite?'★':'☆'}</button></div></div>
       ${device.canPosition?`<div class="shutter-slider-wrap"><input class="shutter-range" type="range" min="0" max="100" value="${closure??0}" data-shutter-position="${url}" aria-label="Sluitpercentage ${label}" ${active&&closure!==null?'':'disabled'}></div>`:''}
-      <div class="shutter-actions" role="group" aria-label="Bediening ${label}">
+      <div class="shutter-actions${device.canSlow?' has-slow':''}" role="group" aria-label="Bediening ${label}">
         <button type="button" data-shutter-action="open" data-url="${url}" aria-label="Open ${label}" ${active&&device.canOpen?'':'disabled'}>↑ <span class="action-label">Open</span></button>
         <button type="button" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${label}" ${active&&device.canStop?'':'disabled'}>■ <span class="action-label">Stop</span></button>
+        ${device.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${label}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢 <span class="action-label">Stil</span></button>`:''}
         <button type="button" data-shutter-action="close" data-url="${url}" aria-label="Sluit ${label}" ${active&&device.canClose?'':'disabled'}>↓ <span class="action-label">Sluit</span></button>
       </div></article>`;
   }).join('') || '<p>Geen rolluiken gevonden. Open ⋮ om opnieuw te zoeken.</p>';
@@ -1031,6 +1045,8 @@ $('shutters-detect').addEventListener('click',async()=>{
   finally {button.disabled=false;}
 });
 $('shutters-grid').addEventListener('click',async event=>{
+  const speed=event.target.closest('[data-shutter-slow]');
+  if(speed) { if(!speed.disabled) toggleShutterSlow(speed.dataset.shutterSlow); return; }
   const star=event.target.closest('[data-shutter-favorite]');
   if(star) {
     const url=star.dataset.shutterFavorite;
@@ -1051,13 +1067,16 @@ async function sendShutterCommand(button,action=button.dataset.shutterAction) {
   if(button.disabled) return;
   button.disabled=true;
   try {
-    await request('/api/connexoon/command',{url:button.dataset.url,action});
+    const slow=action!=='stop' && shutterSlow(button.dataset.url);
+    await request('/api/connexoon/command',{url:button.dataset.url,action,slow:slow?'1':''});
     gatewayFeedback('Rolluikopdracht verzonden');
     setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
   } catch(error) { gatewayFeedback('Rolluikopdracht mislukt · '+error.message,true); }
   finally { button.disabled=false; }
 }
 $('dashboard').addEventListener('click',event=>{
+  const speed=event.target.closest('[data-shutter-slow]');
+  if(speed) { if(!speed.disabled) toggleShutterSlow(speed.dataset.shutterSlow); return; }
   const button=event.target.closest('[data-shutter-action]');
   if(button) sendShutterCommand(button);
 });
@@ -1113,7 +1132,7 @@ $('shutters-grid').addEventListener('change',async event=>{
   if(gesture && !gesture.intent) {slider.value=gesture.initial;return;}
   slider.disabled=true;
   try {
-    await request('/api/connexoon/command',{url:slider.dataset.shutterPosition,action:'position',position:slider.value});
+    await request('/api/connexoon/command',{url:slider.dataset.shutterPosition,action:'position',position:slider.value,slow:shutterSlow(slider.dataset.shutterPosition)?'1':''});
     $('shutters-detect-status').textContent='Nieuwe positie in wachtrij bij de Connexoon.';
     setTimeout(loadShutters,1800);setTimeout(loadShutters,5000);
   } catch(error) { $('shutters-detect-status').textContent='Positie instellen mislukt · '+error.message; }
@@ -1485,9 +1504,11 @@ function shutterFavoriteContent(shutter) {
   const closure=Number.isInteger(shutter.closure)&&shutter.closure>=0&&shutter.closure<=100?shutter.closure:null;
   const active=!!shuttersData?.ready && !!shutter.available;
   const url=esc(shutter.url);
+  const slow=!!shutter.canSlow && shutterSlow(shutter.url);
   return `<div class="io-row shutter-favorite-row" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
     <div class="io-info"><b>${esc(shutter.label||'Rolluik')}</b><span>${closure===null?'Stand onbekend':closure+'% gesloten'}</span>
-      <button type="button" class="shutter-stop" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
+      <div class="shutter-favorite-actions"><button type="button" class="shutter-stop" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
+      ${shutter.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${esc(shutter.label||'Rolluik')}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢</button>`:''}</div>
     </div>
     <button type="button" class="shutter-rocker" data-shutter-rocker data-url="${url}" data-can-open="${!!shutter.canOpen}" data-can-close="${!!shutter.canClose}"
       aria-label="${esc(shutter.label||'Rolluik')}: sleep omhoog om te openen of omlaag om te sluiten; laat los om te sturen" ${active&&(shutter.canOpen||shutter.canClose)?'':'disabled'}>
@@ -1565,6 +1586,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.26':['Geschikte io-rolluiken kunnen via Connexoon op stille snelheid bewegen.'],
     '0.1.25':['De beheerpagina kan zien wanneer een uitnodiging is gebruikt of verlopen, zodat de QR-code verdwijnt.'],
     '0.1.24':['Een gescande uitnodiging toont een koppelstatus in plaats van het handmatige codescherm.'],
     '0.1.23':['HTTPS geeft afgeronde verbindingen eerder vrij, zodat webbestanden bij het openen meer ruimte krijgen.'],
@@ -1582,6 +1604,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.40':['Geschikte io-rolluiken hebben een knop voor stille beweging naast Stop. De keuze geldt ook voor de favorietenkaart.'],
     '0.1.39':['De gatewaystatus staat onder de naam, met tijd en datum eronder.','De dashboardkeuzes voor Rolluiken en Camera hebben rechts uitgelijnde vinkjes.'],
     '0.1.38':['Een knop voor de eigen achtergrondfoto is direct zichtbaar in Weergave.','Een oudere app toont een duidelijke aanwijzing om galerijtoegang te krijgen.'],
     '0.1.37':['Beheertoegang wordt na een tijdelijke verbindingsfout opnieuw gecontroleerd.','Beheer toont duidelijk wanneer dit toestel geen hoofdbeheerder is.'],

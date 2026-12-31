@@ -167,7 +167,11 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
       _server.send(400,"application/json","{\"error\":\"Ongeldige positie\"}");return;
     }
     String error;
-    bool ok=_connexoon.queueCommand(_server.arg("url"),_server.arg("action"),positionText.toInt(),error);
+    String slowText=_server.arg("slow");
+    if(slowText.length() && slowText!="1") {
+      _server.send(400,"application/json","{\"error\":\"Ongeldige snelheidskeuze\"}");return;
+    }
+    bool ok=_connexoon.queueCommand(_server.arg("url"),_server.arg("action"),positionText.toInt(),slowText=="1",error);
     _server.send(ok?202:409,"application/json",ok?"{\"queued\":true}":String("{\"error\":\"")+jsonSafe(error)+"\"}");
   });
   _server.on("/api/dashboard/layout", HTTP_GET, [this](){ sendDashboardLayout(); });

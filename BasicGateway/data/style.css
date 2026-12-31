@@ -652,18 +652,20 @@ body>header{gap:16px;align-items:flex-start}
 .thermostat-error{color:#e45d64}
 .i2c-scan{display:grid;justify-items:start;gap:4px;margin-top:8px}
 .i2c-scan button{margin-left:0}
-.i2c-box{border:1px solid var(--hm-border);padding:0;min-width:0}
+.i2c-box{border:1px solid var(--hm-border);padding:0;min-width:0;margin-top:8px;background:transparent}
+:root[data-theme] .i2c-box{background:transparent}
 .i2c-box > summary{cursor:pointer;min-height:44px;padding:10px;font-weight:700}
 .i2c-box[open] > summary{border-bottom:1px solid var(--hm-border)}
 .i2c-box > :not(summary){margin-left:10px;margin-right:10px}
 .i2c-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .i2c-controls button,.i2c-box .i2c-scan button{margin:0}
-.i2c-box .aht-config{margin-top:8px;border-top:1px solid var(--hm-border);border-bottom:0}
-.i2c-box .aht-config label{margin-left:0}
+.i2c-box .aht-config:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:6px;padding:6px 0 2px;border-top:1px solid var(--hm-border);border-bottom:0}
+.i2c-box .aht-config label{margin:0}
 .i2c-sensors{margin-top:8px}
-.i2c-sensor-row label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;margin:0}
-.i2c-sensor-row input[type=text]{min-width:110px;max-width:180px}
-@media(max-width:420px){.i2c-sensor-row label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.i2c-sensor-row input[type=text]{width:100%;min-width:0;max-width:none}}
+.i2c-sensor-row{display:block}
+.i2c-sensor-row label,.i2c-box .aht-config label{display:grid;grid-template-columns:minmax(120px,32%) minmax(0,1fr);align-items:center;gap:8px;width:100%;min-width:0}
+.i2c-sensor-row label{flex:1;margin:0}
+.i2c-sensor-row input[type=text],.i2c-box .aht-interval{width:100%;min-width:0;max-width:none}
 .update-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .update-auto{display:flex;align-items:center;gap:8px;margin:12px 0}
 #remote-update-progress{display:block;width:100%;margin:8px 0}
@@ -708,6 +710,11 @@ body>header{gap:16px;align-items:flex-start}
 
 /* Kaartopties en verplaatsen met lang indrukken */
 .dashboard-card{position:relative;container:dashboard-card / inline-size;-webkit-touch-callout:none;user-select:none}
+.dashboard-card[data-card^="climate-"]{padding:10px 12px}
+.dashboard-card[data-card^="climate-"] .dashboard-climate>small{display:none}
+.dashboard-card[data-card^="climate-"] .climate-values{margin-top:4px;gap:4px 10px}
+.dashboard-card[data-card^="climate-"] .climate-values b{font-size:1.15rem;line-height:1.2}
+.dashboard-card[data-card^="climate-"] .chart-link-label{margin-top:5px}
 .compact-label{display:none}
 .dashboard-content>h2,.climate-card-heading{padding-right:36px}
 .dashboard-card button.card-menu-trigger{position:absolute;top:8px;right:8px;width:36px;height:36px;
@@ -741,7 +748,7 @@ body>header{gap:16px;align-items:flex-start}
   .favorite-list{grid-template-columns:minmax(0,1fr)}
   .dashboard-content>h2,.climate-card-heading h2{font-size:clamp(.95rem,7cqw,1.15rem);line-height:1.2}
   .climate-card-heading{display:block}
-  .climate-values{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+  .climate-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   .climate-values b{font-size:clamp(1rem,9cqw,1.2rem)}
   .dial-value{font-size:clamp(1.35rem,17cqw,2.4rem)}
   .dial-setting span{font-size:.75rem;margin-top:3px}

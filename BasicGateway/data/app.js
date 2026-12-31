@@ -1359,7 +1359,7 @@ function makeCard(n) {
     <div class="i2c-sensors"></div>
     <div class="config-io aht-config" data-autosave="aht" data-id="${n.nodeId}" hidden>
       <div class="climate-favorite-field"><span>AHT10-klimaatkaart</span>${climateFavoriteButton(n.nodeId)}</div>
-      <label>AHT10 meetinterval
+      <label>Meetinterval
         <select class="aht-interval">
           <option value="15">15 seconden</option><option value="30">30 seconden</option>
           <option value="60">1 minuut</option><option value="300">5 minuten</option>
@@ -1643,7 +1643,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
-    '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.'],
+    '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.','De I²C-kaart heeft dezelfde transparantie als de input- en outputkaarten; naam en meetinterval zijn uitgelijnd en de favoriete klimaatkaart is compacter.'],
     '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
     '0.1.44':['Het versieoverzicht beschrijft de TLS-geheugenverbetering in de gateway.'],
     '0.1.43':['Een tijdelijk mislukte Connexoon-verversing toont dat de gateway opnieuw verbinding maakt.'],

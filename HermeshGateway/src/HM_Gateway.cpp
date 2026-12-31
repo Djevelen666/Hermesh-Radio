@@ -79,6 +79,21 @@ bool HMGateway::loadMeta(NodeRecord& r) {
     if(sscanf(line.c_str(),"aht,%u",&seconds)==1 && seconds<=Hermesh::AHT_INTERVAL_MAX &&
        Hermesh::validAhtInterval((uint16_t)seconds)) r.ahtInterval=(uint16_t)seconds;
   }
+  while(f.available() && r.sensorNameCount<10) {
+    String line=f.readStringUntil('\n'); line.trim();
+    if(!line.startsWith("sensor,")) continue;
+    int separator=line.indexOf(',',7);
+    if(separator<0) continue;
+    String rawAddress=line.substring(7,separator);
+    char* end=nullptr; unsigned long address=strtoul(rawAddress.c_str(),&end,10);
+    String name=line.substring(separator+1);
+    if(!rawAddress.length() || *end || address<0x08 || address>0x77 || !name.length() || name.length()>24) continue;
+    bool duplicate=false;
+    for(uint8_t i=0;i<r.sensorNameCount;++i) if(r.sensorNames[i].address==address) duplicate=true;
+    if(duplicate) continue;
+    auto& sensor=r.sensorNames[r.sensorNameCount++];
+    sensor.address=(uint8_t)address; name.toCharArray(sensor.name,sizeof(sensor.name));
+  }
   f.close(); return true;
 }
 bool HMGateway::saveMeta(const NodeRecord& r) {
@@ -87,6 +102,8 @@ bool HMGateway::saveMeta(const NodeRecord& r) {
   f.println(r.name);
   for(uint8_t i=0;i<4;++i)f.printf("%u,%u\n",(r.momentaryMask>>i)&1U,r.pulseMs[i]);
   f.printf("aht,%u\n",r.ahtInterval);
+  for(uint8_t i=0;i<r.sensorNameCount;++i)
+    f.printf("sensor,%u,%s\n",r.sensorNames[i].address,r.sensorNames[i].name);
   f.close(); return true;
 }
 bool HMGateway::setName(uint32_t id,const String& name) {
@@ -116,6 +133,35 @@ bool HMGateway::setAhtInterval(uint32_t id,uint16_t seconds) {
   if(!saveMeta(r)) { r.ahtInterval=old; return false; }
   if(old!=seconds) r.lastClimateBucket=0;
   queueConfig(r,Hermesh::AHT_INTERVAL_SLOT); return true;
+}
+bool HMGateway::setSensorName(uint32_t id,uint8_t address,const String& name) {
+  int ri=findRecord(id);
+  if(ri<0 || !_records[ri].paired || _records[ri].revoked || address<0x08 || address>0x77) return false;
+  NodeRecord& r=_records[ri];
+  String clean=name; clean.trim(); clean.replace(","," "); clean.replace("\n"," "); clean.replace("\r"," ");
+  if(clean.length()>24) return false;
+  int existing=-1;
+  for(uint8_t i=0;i<r.sensorNameCount;++i)
+    if(r.sensorNames[i].address==address) {existing=i;break;}
+  if(existing<0 && !clean.length()) return true;
+  if(existing<0) {
+    bool detected=false;
+    for(uint8_t i=0;i<r.i2cCount;++i) if(r.i2cAddresses[i]==address) detected=true;
+    if(!detected || r.sensorNameCount>=10) return false;
+  }
+  NodeRecord::SensorName previous[10];
+  memcpy(previous,r.sensorNames,sizeof(previous)); uint8_t previousCount=r.sensorNameCount;
+  if(!clean.length()) {
+    for(uint8_t i=(uint8_t)existing;i+1<r.sensorNameCount;++i) r.sensorNames[i]=r.sensorNames[i+1];
+    r.sensorNames[--r.sensorNameCount]=NodeRecord::SensorName();
+  } else {
+    if(existing<0) existing=r.sensorNameCount++;
+    r.sensorNames[existing].address=address;
+    clean.toCharArray(r.sensorNames[existing].name,sizeof(r.sensorNames[existing].name));
+  }
+  if(saveMeta(r)) return true;
+  memcpy(r.sensorNames,previous,sizeof(previous)); r.sensorNameCount=previousCount;
+  return false;
 }
 bool HMGateway::loadNodeConfig(NodeRecord& r) {
   if(!_fs)return false; char path[24]; configPath(path,sizeof(path),r.nodeId); File f=_fs->open(path,"r");

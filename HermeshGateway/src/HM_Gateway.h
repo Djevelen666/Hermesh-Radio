@@ -28,6 +28,8 @@ public:
     uint32_t lastConfigTx[11]={0}; uint8_t configAttempts[11]={0};
     uint16_t analogValues[4]={0xFFFF,0xFFFF,0xFFFF,0xFFFF};
     uint8_t i2cAddresses[10]={0}; uint8_t i2cCount=0;
+    struct SensorName { uint8_t address=0; char name[25]={0}; };
+    SensorName sensorNames[10]; uint8_t sensorNameCount=0;
     uint8_t i2cFlags=0; bool i2cDiagnostics=false;
     bool supportsI2cScan=false; uint8_t i2cScanState=0; uint32_t i2cScanStarted=0;
     bool ahtValid=false, ahtSupported=false;
@@ -54,6 +56,7 @@ public:
   bool configureI2C(uint32_t nodeId, bool enabled);
   bool scanI2C(uint32_t nodeId);
   bool setAhtInterval(uint32_t nodeId,uint16_t seconds);
+  bool setSensorName(uint32_t nodeId,uint8_t address,const String& name);
   bool setFavorite(uint32_t nodeId, uint8_t slot, bool favorite);
   bool setName(uint32_t nodeId,const String& name);
   bool setOutputMode(uint32_t nodeId,uint8_t index,bool momentary,uint16_t duration);

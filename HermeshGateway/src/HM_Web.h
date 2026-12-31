@@ -11,9 +11,9 @@
 #ifdef HERMESH_TLS_MIGRATION
 #define HERMESH_GATEWAY_VERSION "0.1.13"
 #else
-#define HERMESH_GATEWAY_VERSION "0.1.31"
+#define HERMESH_GATEWAY_VERSION "0.1.32"
 #endif
-#define HERMESH_WEB_VERSION "0.1.45"
+#define HERMESH_WEB_VERSION "0.1.46"
 class HMWeb {
 public:
   bool begin(HMGateway& gateway,fs::FS& filesystem,bool radioReady=true,HMUpdateManager* updates=nullptr);
@@ -45,7 +45,7 @@ private:
   static constexpr uint8_t LOG_CAPACITY=80; String _logs[LOG_CAPACITY]; uint8_t _logStart=0,_logCount=0;
   void sendStatus(); void sendSystemInfo(); void sendNodes(); void sendPending(); void sendLogs(); void startPairSearch(); void cancelPairSearch(); void approve(); void reject(); void setOutput(); void configureIO(); void configureI2C(); void setFavorite(); void removeNode();
   void setName(); void setOutputMode();
-  void setAhtInterval();
+  void setAhtInterval(); void setSensorName();
   void scanI2C();
   void sendClimateHistory();
   void sendThermostatHistory();

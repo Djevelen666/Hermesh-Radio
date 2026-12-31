@@ -229,6 +229,7 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
   _server.on("/api/node/i2c", HTTP_POST, [this](){ configureI2C(); });
   _server.on("/api/node/i2c/scan", HTTP_POST, [this](){ scanI2C(); });
   _server.on("/api/node/aht-interval", HTTP_POST, [this](){ setAhtInterval(); });
+  _server.on("/api/node/sensor-name", HTTP_POST, [this](){ setSensorName(); });
   _server.on("/api/node/favorite", HTTP_POST, [this](){ setFavorite(); });
   _server.on("/api/node/name", HTTP_POST, [this](){ setName(); });
   _server.on("/api/node/mode", HTTP_POST, [this](){ setOutputMode(); });
@@ -573,7 +574,13 @@ void HMWeb::sendNodes() {
     for(uint8_t j=0;j<8;++j){if(j)json+=",";json+="\""+jsonSafe(String(n.ioNames[j]))+"\"";}
     json+="],\"analog\":[";for(uint8_t j=0;j<4;++j){if(j)json+=",";json+=String(n.analogValues[j]);}
     json+="],\"i2cAddresses\":[";for(uint8_t j=0;j<n.i2cCount;++j){if(j)json+=",";json+=String(n.i2cAddresses[j]);}
-    json+="],\"name\":\""+jsonSafe(String(n.name))+"\",\"ageMs\":"+(n.lastSeen?String((uint32_t)(millis()-n.lastSeen)):String("null"));
+    json+="],\"sensorNames\":{";
+    for(uint8_t j=0;j<n.sensorNameCount;++j) {
+      if(j) json+=',';
+      json+="\"";json+=String(n.sensorNames[j].address);json+="\"";
+      json+=":\""+jsonSafe(String(n.sensorNames[j].name))+"\"";
+    }
+    json+="},\"name\":\""+jsonSafe(String(n.name))+"\",\"ageMs\":"+(n.lastSeen?String((uint32_t)(millis()-n.lastSeen)):String("null"));
     json+=",\"i2cFlags\":"+(n.i2cDiagnostics?String(n.i2cFlags):String("null"));
     json+=",\"supportsI2cScan\":"; json+=n.supportsI2cScan?"true":"false";
     json+=",\"i2cScanState\":"+String(n.i2cScanState);
@@ -824,6 +831,22 @@ void HMWeb::setAhtInterval() {
   bool ok=_gateway->setAhtInterval(id,(uint16_t)seconds);
   log(String("AHT10 meetinterval node ")+id+(ok?" opgeslagen":" mislukt"));
   _server.send(ok?200:409,"application/json",ok?"{\"ok\":true,\"pending\":true}":"{\"ok\":false}");
+}
+void HMWeb::setSensorName() {
+  if(!_gateway || !_server.hasArg("nodeId") || !_server.hasArg("address") || !_server.hasArg("name")) {
+    _server.send(400,"application/json","{\"ok\":false}"); return;
+  }
+  String rawId=_server.arg("nodeId"),rawAddress=_server.arg("address");
+  char* idEnd=nullptr; char* addressEnd=nullptr;
+  unsigned long id=strtoul(rawId.c_str(),&idEnd,10);
+  unsigned long address=strtoul(rawAddress.c_str(),&addressEnd,10);
+  if(!rawId.length() || *idEnd || !id || !rawAddress.length() || *addressEnd ||
+     address<0x08 || address>0x77) {
+    _server.send(400,"application/json","{\"ok\":false}"); return;
+  }
+  bool ok=_gateway->setSensorName((uint32_t)id,(uint8_t)address,_server.arg("name"));
+  if(ok) log(String("Sensornaam node ")+id+" adres 0x"+String(address,HEX)+" opgeslagen");
+  _server.send(ok?200:409,"application/json",ok?"{\"ok\":true}":"{\"ok\":false}");
 }
 void HMWeb::setFavorite() {
   if(!_gateway||!_server.hasArg("nodeId")||!_server.hasArg("slot")||!_server.hasArg("favorite")) { _server.send(400,"application/json","{\"ok\":false}"); return; }

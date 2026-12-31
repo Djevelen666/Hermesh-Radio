@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.45';
+const WEB_UI_VERSION = '0.1.46';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -1356,6 +1356,7 @@ function makeCard(n) {
       </div>
       <details class="i2c-box"><summary>I²C apparaten</summary>
     <div class="i2c-controls"></div>
+    <div class="i2c-sensors"></div>
     <div class="config-io aht-config" data-autosave="aht" data-id="${n.nodeId}" hidden>
       <div class="climate-favorite-field"><span>AHT10-klimaatkaart</span>${climateFavoriteButton(n.nodeId)}</div>
       <label>AHT10 meetinterval
@@ -1397,6 +1398,36 @@ function makeCard(n) {
   }
   return card;
 }
+function i2cSensorType(address) {
+  return Number(address)===0x38?'AHT10':'I²C 0x'+Number(address).toString(16).toUpperCase().padStart(2,'0');
+}
+function sensorTitle(n,address=0x38) {
+  if(!n) return 'Onbekende sensor';
+  return n.sensorNames?.[String(address)] || i2cSensorType(address)+' · '+(n.name||'Node '+n.nodeId);
+}
+function sensorChoiceLabel(n) {
+  return sensorTitle(n)+(n.sensorNames?.['56']?' · '+(n.name||'Node '+n.nodeId):'');
+}
+function renderSensorEditors(card,n) {
+  const list=card.querySelector('.i2c-sensors');
+  const addresses=[...new Set((n.i2cAddresses||[]).map(Number).filter(a=>Number.isInteger(a)&&a>=0x08&&a<=0x77))];
+  list.hidden=!n.i2cEnabled || !addresses.length;
+  for(const row of list.querySelectorAll('.i2c-sensor-row'))
+    if(!addresses.includes(Number(row.dataset.address))) row.remove();
+  for(const address of addresses) {
+    let row=[...list.querySelectorAll('.i2c-sensor-row')].find(item=>Number(item.dataset.address)===address);
+    if(!row) {
+      row=document.createElement('div');row.className='config-io i2c-sensor-row';
+      row.dataset.autosave='sensor';row.dataset.id=n.nodeId;row.dataset.address=String(address);
+      const type=i2cSensorType(address);
+      row.innerHTML=`<label><strong>${type}</strong><input type="text" class="sensor-name" maxlength="24" placeholder="Naam van sensor" aria-label="Naam ${type}"></label><small class="save-status" role="status"></small>`;
+      list.append(row);
+    }
+    const input=row.querySelector('.sensor-name');
+    if(!row.dataset.dirty && document.activeElement!==input)
+      input.value=n.sensorNames?.[String(address)]||'';
+  }
+}
 function renderNodes(nodes) {
   const list = $('node-list');
   const ids = new Set(nodes.map(n => String(n.nodeId)));
@@ -1435,6 +1466,7 @@ function renderNodes(nodes) {
       row.querySelector('.duration-label').hidden=row.querySelector('.mode').value!=='momentary';
       row.querySelector('.mode-hint').textContent=n.supportsPulse?'':'Nodefirmware ondersteunt nog geen pulsen';
     }
+    renderSensorEditors(card,n);
     const addresses = (n.i2cAddresses || []).map(a => '0x'+Number(a).toString(16).toUpperCase().padStart(2,'0')).join(', ');
     const status = n.revoked ? 'Ontkoppeling bezig' : n.online ? 'Online' : 'Offline';
     setHTML(card.querySelector('.live .node-head'), `<div><strong>Node ${n.nodeId} · adres ${n.address}</strong><div><span class="status-dot ${n.online&&!n.revoked?'online':'offline'}"></span> ${status} · RSSI ${n.rssi} dBm · laatste pakket ${n.ageMs==null?'onbekend':Math.floor(n.ageMs/1000)+' s geleden'}</div></div><button class="danger" data-remove="${n.nodeId}">${n.revoked?'Definitief verwijderen':'Node verwijderen'}</button>`);
@@ -1470,7 +1502,7 @@ function updateClimateFavoriteButton(button,id) {
   button.disabled=!dashboardReady || climateFavoriteBusy || dashboardDirty;
 }
 function climateCard(n) {
-  const title=esc(n.name||'Node '+n.nodeId);
+  const title=esc(sensorTitle(n));
   const heading=`<div class="climate-card-heading"><h2>Klimaat · ${title}</h2>${climateFavoriteButton(n.nodeId)}</div>`;
   if(n.temperatureC==null || n.humidity==null)
     return `${heading}<a class="climate-link dashboard-climate" href="#climate/${Number(n.nodeId)}">AHT10 · geen recente meting<span class="chart-link-label">Geschiedenis →</span></a>`;
@@ -1587,6 +1619,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
     '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
     '0.1.30':['Grote TLS-buffers worden in PSRAM geplaatst, zodat app- en Connexoon-verbindingen elkaar minder snel blokkeren.'],
     '0.1.29':['HTTPS-sessies geven eerder geheugen vrij voor Connexoon-opdrachten.','Na een schakelopdracht wordt de rolluikstatus later opgehaald; een tijdelijke uitleesfout krijgt sneller een nieuwe poging.'],
@@ -1610,6 +1643,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.'],
     '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
     '0.1.44':['Het versieoverzicht beschrijft de TLS-geheugenverbetering in de gateway.'],
     '0.1.43':['Een tijdelijk mislukte Connexoon-verversing toont dat de gateway opnieuw verbinding maakt.'],
@@ -1644,6 +1678,9 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.27':['De kaartenwidget toont de ingestelde naam van een AHT10-sensor.'],
+    '0.1.26':['De kaartenwidget ondersteunt maximaal 24 kaarten met bladermogelijkheid, versleepbare selectie en de appstijl.'],
+    '0.1.25':['De kaartenwidget ondersteunt uitgangen, rolluiken, klimaat en analoge ingangen.'],
     '0.1.24':['App-updates starten direct als download op het toestel.','Een foto uit de galerij kan als achtergrond worden gekozen.'],
     '0.1.23':['De app kan het openbare versiebestand ophalen voor een melding over een nieuwe APK.'],
     '0.1.22':['De APK-download vanuit Beheer opent de systeembrowser op Android.'],
@@ -1871,7 +1908,7 @@ resetDialog.addEventListener('click',async e=>{
 });
 function updateHistoryTitle() {
   const node=lastNodes.find(n=>Number(n.nodeId)===historyNode);
-  $('history-title').textContent=node ? 'Klimaat · '+(node.name||'Node '+node.nodeId) : 'Klimaatgeschiedenis';
+  $('history-title').textContent=node ? 'Klimaat · '+sensorTitle(node) : 'Klimaatgeschiedenis';
 }
 function updateHistoryRange() {
   for(const button of $('history-range').querySelectorAll('[data-hours]'))
@@ -2481,6 +2518,8 @@ function saveValues(group) {
       return ['/api/node/config',{nodeId:id,slot:group.dataset.slot,enabled:group.querySelector('.enabled').checked?'1':'0',name:group.querySelector('.io-name').value.trim()}];
     case 'aht':
       return ['/api/node/aht-interval',{nodeId:id,seconds:group.querySelector('.aht-interval').value}];
+    case 'sensor':
+      return ['/api/node/sensor-name',{nodeId:id,address:group.dataset.address,name:group.querySelector('.sensor-name').value.trim()}];
     case 'mode': {
       const duration=group.querySelector('.duration');
       if(!duration.validity.valid || !duration.value) return null;
@@ -2834,7 +2873,7 @@ function sourceOptions(trigger,selected='') {
   return lastNodes.filter(n=>!n.revoked && n.paired!==false).map(n=>{
     if(trigger===0) return [0,1,2,3].map(slot=>option(n.nodeId+':'+slot,autoIoLabel(n.nodeId,slot),selected)).join('');
     if(!n.i2cEnabled || !((n.i2cAddresses||[]).includes(0x38) || n.temperatureC!=null)) return '';
-    return option(n.nodeId,(n.name||'Node '+n.nodeId)+' · '+(trigger===1?'Temperatuur':'Luchtvochtigheid'),selected);
+    return option(n.nodeId,sensorChoiceLabel(n)+' · '+(trigger===1?'Temperatuur':'Luchtvochtigheid'),selected);
   }).join('');
 }
 function targetOptions(selected='') {
@@ -2985,7 +3024,7 @@ function measuredDialText(t,nodes) {
   const sensor=nodes.find(n=>Number(n.nodeId)===(t.woodActive?t.woodSensor:t.sensor));
   return sensor?.temperatureC==null?'Geen recente meting':
     'Huidige temp. '+dialNumber(halfTemperature(displayTemperature(sensor.temperatureC)))+' °'+settings.tempUnit+
-    (t.woodActive?' · '+(sensor.name||'tweede sensor'):'');
+    (t.woodActive?' · '+sensorTitle(sensor):'');
 }
 function compactMeasuredDialText(t,nodes) {
   return measuredDialText(t,nodes).replace('Huidige temp.','Nu').replace('Geen recente meting','Geen meting');
@@ -3157,7 +3196,7 @@ function renderThermostatList() {
   if(!thermostatData) { setHTML(list,'<p>Thermostaatgegevens niet beschikbaar.</p>'); return; }
   setHTML(list,thermostatData.items.map(t=>`<article class="automation-card"><div class="automation-card-head"><strong>${esc(t.name)}</strong>
     <span class="auto-state">${esc(thermostatState(t))}</span></div><p>${t.mode?'Koelen':'Verwarmen'} · ${formatTemperature(t.target10/10)}${t.woodSensor?` · Houtkachel: ${t.woodActive?'actief':t.woodSelection===1?'automatisch':t.woodSelection===2?'aan':'uit'}`:''}</p>
-    <small>Sensor · ${esc(autoNode(t.sensor)?.name||'Node '+t.sensor)} · Uitgang · ${esc(autoOutputLabel(t.outputNode,t.output))}</small>
+    <small>Sensor · ${esc(sensorTitle(autoNode(t.sensor)))} · Uitgang · ${esc(autoOutputLabel(t.outputNode,t.output))}</small>
     <div class="automation-actions"><button type="button" data-thermo-toggle="${t.id}">${t.enabled?'Uitschakelen':'Inschakelen'}</button>
     <button type="button" data-thermo-edit="${t.id}" ${t.enabled?'disabled':''}>Bewerken</button>
     <button type="button" data-thermo-delete="${t.id}" ${t.enabled?'disabled':''}>Verwijderen</button></div></article>`).join('') ||
@@ -3202,7 +3241,7 @@ async function thermostatEditor(t) {
   thermostatEditing=true; el.hidden=false;
   el.innerHTML=`<form id="thermostat-form" data-id="${t?.id||0}" data-wood-selection="${t?.woodSelection??1}"><h3>${t?'Thermostaat bewerken':'Thermostaat toevoegen'}</h3>
     <label>Naam <input name="name" required maxlength="24" value="${esc(t?.name||'')}"></label>
-    <label>Temperatuursensor <select name="sensor" required>${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.sensor)).join('')}</select></label>
+    <label>Temperatuursensor <select name="sensor" required>${sensors.map(n=>option(n.nodeId,sensorChoiceLabel(n),t?.sensor)).join('')}</select></label>
     <label>Uitgang <select name="output" required>${outputOptions}</select></label>
     ${t?'<small>Bij verplaatsen moeten de oude en nieuwe uitgang online en bevestigd uit zijn.</small>':''}
     <label>Modus <select name="mode">${option(0,'Verwarmen',t?.mode??0)}${option(1,'Koelen',t?.mode??0)}</select></label>
@@ -3213,7 +3252,7 @@ async function thermostatEditor(t) {
     <fieldset class="wood-settings"><legend>Houtkachelstand</legend>
       <label class="wood-enable"><input name="woodEnabled" type="checkbox" ${t?.woodSensor?'checked':''}> Gebruik een tweede sensor wanneer de houtkachel aan is</label>
       <div data-wood-settings ${t?.woodSensor?'':'hidden'}>
-        <label>Tweede temperatuursensor <select name="woodSensor">${sensors.map(n=>option(n.nodeId,n.name||'Node '+n.nodeId,t?.woodSensor)).join('')}</select></label>
+        <label>Tweede temperatuursensor <select name="woodSensor">${sensors.map(n=>option(n.nodeId,sensorChoiceLabel(n),t?.woodSensor)).join('')}</select></label>
         <label>Vaste CV-temperatuur (°C) <input name="woodTarget" type="number" min="5" max="35" step="0.1" value="${(t?.woodTarget10??170)/10}"></label>
         <div class="wood-thresholds"><label>Automatisch aan vanaf (°C) <input name="woodOn" type="number" min="5" max="35" step="0.1" value="${(t?.woodOn10??250)/10}"></label>
         <label>Terug onder (°C) <input name="woodOff" type="number" min="5" max="35" step="0.1" value="${(t?.woodOff10??230)/10}"></label></div>

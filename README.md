@@ -1,11 +1,12 @@
 # Hermesh Radio updates
 
-De Android-app is afzonderlijk te downloaden via [Hermesh.apk](https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk). Zie [downloads/README.md](downloads/README.md) voor de huidige versie en controlehash.
+De Android-app is afzonderlijk te downloaden via [Hermesh.apk](https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk). Zie [downloads/README.md](downloads/README.md) voor de huidige versie en controlehash. De bijbehorende Android-broncode staat in `HermeshAndroid/`.
 
 Deze repository bevat de Hermesh-broncode en is de openbare updatebron voor de
 Hermesh ESP32-S3-gateway. De actuele gatewaybron staat in `BasicGateway/`,
 `HermeshGateway/`, `HermeshCommon/` en `HermeshCrypto/`. De Uno-node staat in
 `BasicNode/` en `HermeshNode/`.
+De huidige bronversies zijn gateway 0.1.32, webinterface 0.1.46, Uno-node 0.1.4 en Android-app 0.1.27. Onder `hardware/rp2354b-r14/` staan de nieuwste bestaande AC- en DC-schema's als EasyEDA JSON. Deze R14-schema's zijn nog geen gerouteerde of gevalideerde productieprinten.
 De gateway controleert `updates/stable.json` en `updates/stable.sig` via HTTPS.
 Een release bestaat uit een ESP32-toepassingsbestand in `firmware/` en een met
 de afzonderlijk bewaarde Hermesh-ondertekensleutel ondertekend manifest.
@@ -30,6 +31,7 @@ Zie `UPDATE_CHANNEL.md` voor de migratie en
 De ondertekende gatewayfirmware `0.1.14` staat in `firmware/`; manifest en
 handtekening staan in `updates/`. De OTA-installatie is op de testgateway
 uitgevoerd en na een extra herstart gecontroleerd.
+De nieuwere gatewaybron is hier beschikbaar, maar is nog geen ondertekende OTA-release. De webinterface wordt apart naar LittleFS geupload.
 
 ## Bouwen
 

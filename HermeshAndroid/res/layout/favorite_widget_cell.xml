@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/favorite_cell" android:layout_width="0dp" android:layout_height="match_parent"
+    android:layout_weight="1" android:layout_margin="3dp">
+    <ImageView android:id="@+id/favorite_cell_fill" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:src="@drawable/widget_fill_soft"
+        android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <ImageView android:id="@+id/favorite_cell_border" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:src="@drawable/widget_border_soft"
+        android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <LinearLayout android:id="@+id/favorite_cell_content" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:padding="6dp" android:gravity="center_vertical" android:orientation="vertical">
+        <TextView android:id="@+id/favorite_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="1" android:ellipsize="end" android:textSize="12sp"/>
+        <TextView android:id="@+id/favorite_state" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="17sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/favorite_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="1" android:ellipsize="end" android:textSize="10sp"/>
+        <LinearLayout android:id="@+id/favorite_shutter_controls" android:layout_width="match_parent"
+            android:layout_height="30dp" android:orientation="horizontal" android:visibility="gone" android:gravity="center_vertical">
+            <TextView android:id="@+id/favorite_open" android:layout_width="0dp" android:layout_height="28dp"
+                android:layout_weight="1" android:gravity="center" android:text="↑" android:textSize="17sp"
+                android:contentDescription="Rolluik openen"/>
+            <TextView android:id="@+id/favorite_stop" android:layout_width="0dp" android:layout_height="28dp"
+                android:layout_weight="1" android:gravity="center" android:text="■" android:textSize="11sp"
+                android:contentDescription="Rolluik stoppen"/>
+            <TextView android:id="@+id/favorite_close" android:layout_width="0dp" android:layout_height="28dp"
+                android:layout_weight="1" android:gravity="center" android:text="↓" android:textSize="17sp"
+                android:contentDescription="Rolluik sluiten"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

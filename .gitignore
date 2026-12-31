@@ -12,5 +12,6 @@ HM_LegacyTlsIdentity.h
 *migration*.bin
 private-security/
 checkpoints/
+android-build-tools/
 *.tar.gz
 *.zip

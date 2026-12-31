@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/favorite_background_fill" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:src="@drawable/widget_fill_soft"
+        android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <ImageView android:id="@+id/favorite_background_border" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:src="@drawable/widget_border_soft"
+        android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="10dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/favorite_title" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="Kaarten" android:textStyle="bold" android:textSize="15sp"/>
+            <TextView android:id="@+id/favorite_page_prev" android:layout_width="26dp" android:layout_height="36dp" android:gravity="center"
+                android:text="‹" android:textSize="24sp" android:contentDescription="Vorige widgetpagina" android:visibility="gone"/>
+            <TextView android:id="@+id/favorite_page_count" android:layout_width="34dp" android:layout_height="36dp" android:gravity="center"
+                android:textSize="11sp" android:visibility="gone"/>
+            <TextView android:id="@+id/favorite_page_next" android:layout_width="26dp" android:layout_height="36dp" android:gravity="center"
+                android:text="›" android:textSize="24sp" android:contentDescription="Volgende widgetpagina" android:visibility="gone"/>
+            <TextView android:id="@+id/favorite_refresh" android:layout_width="32dp" android:layout_height="36dp" android:gravity="center"
+                android:text="↻" android:textSize="23sp" android:contentDescription="Verversen"/>
+            <TextView android:id="@+id/favorite_config" android:layout_width="32dp" android:layout_height="36dp" android:gravity="center"
+                android:text="⚙" android:textSize="18sp" android:contentDescription="Widgetkaarten kiezen"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/favorite_rows" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical"/>
+    </LinearLayout>
+</FrameLayout>

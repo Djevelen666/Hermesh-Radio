@@ -272,7 +272,7 @@ bool HMConnexoon::queueCommand(const String& deviceUrl,const String& action,int 
   if(!_ready) { error="Connexoon-gegevens zijn niet actueel"; xSemaphoreGive(_lock); return false; }
   const Shutter* shutter=nullptr;
   for(uint8_t i=0;i<_count;i++) if(_shutters[i].url==deviceUrl) { shutter=&_shutters[i]; break; }
-  if(!shutter || !shutter->available || deviceUrl.length()>=sizeof(command.url)) {
+  if(!shutter || deviceUrl.length()>=sizeof(command.url)) {
     error="Rolluik niet beschikbaar"; xSemaphoreGive(_lock); return false;
   }
   String name;

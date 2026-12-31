@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.44';
+const WEB_UI_VERSION = '0.1.45';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -982,12 +982,12 @@ function renderShutters(data) {
   $('shutters-grid').innerHTML=sortedShutters(devices).map(device=>{
     const url=esc(device.url), label=esc(device.label||'Rolluik');
     const closure=Number.isInteger(device.closure)&&device.closure>=0&&device.closure<=100?device.closure:null;
-    const active=ready && device.available;
+    const active=ready;
     const favorite=favorites.includes(device.url);
     const slow=!!device.canSlow && shutterSlow(device.url);
     const span=[1,2].includes(widths[device.url])?` data-span="${widths[device.url]}"`:'';
     return `<article class="shutter-card" data-shutter-url="${url}"${span}>
-      <div class="shutter-card-head"><div class="shutter-identity"><h3>${label}</h3>${device.available?'':'<small>Tijdelijk offline</small>'}</div>
+      <div class="shutter-card-head"><div class="shutter-identity"><h3>${label}</h3>${device.available?'':'<small>Somfy meldt offline</small>'}</div>
       <div class="shutter-card-meta"><span class="shutter-position">${closure===null?'–':closure+'%'}</span>
       <button type="button" class="shutter-star ${favorite?'selected':''}" data-shutter-favorite="${url}" aria-pressed="${favorite}" aria-label="${favorite?'Verwijder uit favorieten':'Maak favoriet'}" ${dashboardReady?'':'disabled'}>${favorite?'★':'☆'}</button></div></div>
       ${device.canPosition?`<div class="shutter-slider-wrap"><input class="shutter-range" type="range" min="0" max="100" value="${closure??0}" data-shutter-position="${url}" aria-label="Sluitpercentage ${label}" ${active&&closure!==null?'':'disabled'}></div>`:''}
@@ -1503,7 +1503,7 @@ function favoriteEntries(nodes) {
 }
 function shutterFavoriteContent(shutter) {
   const closure=Number.isInteger(shutter.closure)&&shutter.closure>=0&&shutter.closure<=100?shutter.closure:null;
-  const active=!!shuttersData?.ready && !!shutter.available;
+  const active=!!shuttersData?.ready;
   const url=esc(shutter.url);
   const slow=!!shutter.canSlow && shutterSlow(shutter.url);
   return `<div class="io-row shutter-favorite-row" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
@@ -1587,6 +1587,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
     '0.1.30':['Grote TLS-buffers worden in PSRAM geplaatst, zodat app- en Connexoon-verbindingen elkaar minder snel blokkeren.'],
     '0.1.29':['HTTPS-sessies geven eerder geheugen vrij voor Connexoon-opdrachten.','Na een schakelopdracht wordt de rolluikstatus later opgehaald; een tijdelijke uitleesfout krijgt sneller een nieuwe poging.'],
     '0.1.28':['Een tijdelijke HTTPS-verbindingsfout met de Connexoon krijgt één veilige retry.','Seriële diagnostiek toont of Somfy een rolluikopdracht heeft geaccepteerd.'],
@@ -1609,6 +1610,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
     '0.1.44':['Het versieoverzicht beschrijft de TLS-geheugenverbetering in de gateway.'],
     '0.1.43':['Een tijdelijk mislukte Connexoon-verversing toont dat de gateway opnieuw verbinding maakt.'],
     '0.1.42':['Een eerdere Connexoon-opdrachtfout blijft niet onbeperkt in de rolluikinstellingen staan.'],

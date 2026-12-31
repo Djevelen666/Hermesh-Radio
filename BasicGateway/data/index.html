@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.43">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.44">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.43&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.44&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -331,6 +331,6 @@
     <div id="signal-game-grid" class="signal-game-grid"></div>
     <button type="button" id="signal-game-start">Opnieuw spelen</button>
   </dialog>
-  <script src="/app.js?v=0.1.43"></script>
+  <script src="/app.js?v=0.1.44"></script>
 </body>
 </html>

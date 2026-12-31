@@ -8,6 +8,8 @@
 #include <ESPmDNS.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include <esp_heap_caps.h>
+#include <mbedtls/platform.h>
 #include "HM_TlsProxy.h"
 #include "HM_TlsIdentity.h"
 #include "HM_UsbWebUpload.h"
@@ -30,6 +32,20 @@ HMUsbWebUpload usbWeb;
 static bool discoveryActive = false;
 static bool httpsReady = false;
 static IPAddress discoveryAddress;
+
+// Houd kleine TLS-structuren in intern RAM; plaats de grote handshake- en
+// transportbuffers in PSRAM, zodat web en Connexoon elkaar niet verdringen.
+static void* hermeshTlsCalloc(size_t count,size_t size) {
+  if(size && count>SIZE_MAX/size) return nullptr;
+  const size_t bytes=count*size;
+  if(bytes>=4096 && psramFound()) {
+    void* memory=heap_caps_calloc(count,size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(memory) return memory;
+  }
+  void* memory=heap_caps_calloc(count,size,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  return memory ? memory : heap_caps_calloc(count,size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+}
+static void hermeshTlsFree(void* memory) { heap_caps_free(memory); }
 
 static void updateGatewayDiscovery() {
   const bool connected = httpsReady && WiFi.status() == WL_CONNECTED;
@@ -102,6 +118,11 @@ void setup() {
   delay(300);
   Serial.println();
   Serial.println(F("Hermesh Gateway v" HERMESH_GATEWAY_VERSION " boot"));
+  if(psramFound()) {
+    const int tlsAllocator=mbedtls_platform_set_calloc_free(hermeshTlsCalloc,hermeshTlsFree);
+    Serial.printf("TLS grote buffers in PSRAM: %s (%u KB)\n",
+      tlsAllocator==0?"actief":"mislukt",(unsigned)(ESP.getPsramSize()/1024));
+  }
 
   Serial.println(F("LittleFS initialisatie..."));
   // Een mislukte mount mag de installatie nooit automatisch formatteren.

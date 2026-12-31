@@ -40,6 +40,7 @@ private:
   String _error, _lastCommandError;
   bool _refreshRequested = false, _diagnosticRequested = false, _ready = false;
   uint32_t _lastSync = 0;
+  uint32_t _lastCommandErrorMs = 0;
 
   bool saveConfig(const Config& next);
   static void taskEntry(void* context);

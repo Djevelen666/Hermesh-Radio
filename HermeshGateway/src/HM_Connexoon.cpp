@@ -85,28 +85,48 @@ bool request(const String& ip,const String& pin,const String& token,
   config.url=url.c_str();
   config.cert_pem=HM_OVERKIZ_ROOT_CA;
   config.common_name=commonName.c_str();
-  config.timeout_ms=7000;
+  config.timeout_ms=9000;
   config.event_handler=onHttpEvent;
   config.user_data=&answer;
-  esp_http_client_handle_t client=esp_http_client_init(&config);
-  if(!client) { error="HTTPS-client kon niet starten"; return false; }
-  esp_http_client_set_header(client,"Authorization",authorization.c_str());
-  esp_http_client_set_header(client,"Accept","application/json");
-  esp_http_client_set_header(client,"Accept-Encoding","identity");
-  if(payload) {
-    esp_http_client_set_method(client,HTTP_METHOD_POST);
-    esp_http_client_set_header(client,"Content-Type","application/json");
-    esp_http_client_set_post_field(client,payload->c_str(),payload->length());
+  for(uint8_t attempt=0;attempt<2;attempt++) {
+    esp_http_client_handle_t client=esp_http_client_init(&config);
+    if(!client) { error="HTTPS-client kon niet starten"; return false; }
+    esp_http_client_set_header(client,"Authorization",authorization.c_str());
+    esp_http_client_set_header(client,"Accept","application/json");
+    esp_http_client_set_header(client,"Accept-Encoding","identity");
+    if(payload) {
+      esp_http_client_set_method(client,HTTP_METHOD_POST);
+      esp_http_client_set_header(client,"Content-Type","application/json");
+      esp_http_client_set_post_field(client,payload->c_str(),payload->length());
+    }
+    const esp_err_t result=esp_http_client_perform(client);
+    const int status=esp_http_client_get_status_code(client);
+    const int socketError=esp_http_client_get_errno(client);
+    int tlsError=0,tlsFlags=0;
+    esp_http_client_get_and_clear_last_tls_error(client,&tlsError,&tlsFlags);
+    esp_http_client_cleanup(client);
+    if(answer.overflow) { error="Somfy-antwoord groter dan 2 MB"; return false; }
+    if(answer.noMemory) { error="Onvoldoende geheugen voor Somfy-antwoord"; return false; }
+    if(result==ESP_ERR_HTTP_CONNECT) {
+      Serial.printf("Connexoon HTTPS-connect faalt: poging=%u socket=%d tls=%d flags=0x%X wifi=%d rssi=%d\n",
+        (unsigned)(attempt+1),socketError,tlsError,tlsFlags,(int)WiFi.status(),WiFi.RSSI());
+      if(tlsFlags) { error="Connexoon TLS-certificaat ongeldig"; return false; }
+      // CONNECT faalt voordat een POST-body verstuurd wordt; één retry dupliceert geen rolluikopdracht.
+      if(attempt==0) {
+        answer.length=0;
+        if(answer.text) answer.text[0]='\0';
+        delay(350);
+        continue;
+      }
+      error="Connexoon HTTPS-verbinding mislukt";
+      return false;
+    }
+    if(result!=ESP_OK) { error=String("Connexoon HTTPS-fout ")+(int)result; return false; }
+    if(status==401 || status==403) { error="Somfy-token geweigerd"; return false; }
+    if(status<200 || status>=300) { error=String("Somfy API HTTP ")+status; return false; }
+    return true;
   }
-  const esp_err_t result=esp_http_client_perform(client);
-  const int status=esp_http_client_get_status_code(client);
-  esp_http_client_cleanup(client);
-  if(answer.overflow) { error="Somfy-antwoord groter dan 2 MB"; return false; }
-  if(answer.noMemory) { error="Onvoldoende geheugen voor Somfy-antwoord"; return false; }
-  if(result!=ESP_OK) { error=String("Connexoon HTTPS-fout ")+(int)result; return false; }
-  if(status==401 || status==403) { error="Somfy-token geweigerd"; return false; }
-  if(status<200 || status>=300) { error=String("Somfy API HTTP ")+status; return false; }
-  return true;
+  return false;
 }
 }
 
@@ -169,6 +189,7 @@ bool HMConnexoon::configure(const String& ip,const String& pin,const String& tok
   _count=0;
   _error="";
   _lastCommandError="";
+  _lastCommandErrorMs=0;
   _refreshRequested=true;
   xQueueReset(_commands);
   xSemaphoreGive(_lock);
@@ -185,6 +206,7 @@ String HMConnexoon::statusJson() {
   data["ready"]=_ready;
   data["error"]=_error;
   data["lastCommandError"]=_lastCommandError;
+  data["lastCommandErrorAgeMs"]=_lastCommandErrorMs?(uint32_t)(millis()-_lastCommandErrorMs):0;
   data["lastSyncMs"]=_lastSync;
   String json;
   serializeJson(data,json);
@@ -199,6 +221,7 @@ String HMConnexoon::devicesJson() {
   data["ready"]=_ready;
   data["error"]=_error;
   data["lastCommandError"]=_lastCommandError;
+  data["lastCommandErrorAgeMs"]=_lastCommandErrorMs?(uint32_t)(millis()-_lastCommandErrorMs):0;
   data["lastSyncMs"]=_lastSync;
   JsonArray devices=data["devices"].to<JsonArray>();
   for(uint8_t i=0;i<_count;i++) {
@@ -286,6 +309,7 @@ void HMConnexoon::run() {
       bool ok=execute(config,command,error);
       xSemaphoreTake(_lock,portMAX_DELAY);
       _lastCommandError=ok?"":error;
+      _lastCommandErrorMs=ok?0:millis();
       _refreshRequested=true;
       xSemaphoreGive(_lock);
     }
@@ -396,5 +420,22 @@ bool HMConnexoon::execute(const Config& config,const Command& command,String& er
   String payload;
   HttpBody answer(MAX_COMMAND_RESPONSE);
   serializeJson(document,payload);
-  return request(config.ip,config.pin,config.token,"/exec/apply",&payload,answer,error);
+  bool ok=request(config.ip,config.pin,config.token,"/exec/apply",&payload,answer,error);
+  if(!ok) {
+    Serial.printf("Connexoon opdracht %s mislukt: %s\n",command.name,error.c_str());
+    return false;
+  }
+  if(answer.length) {
+    JsonDocument response;
+    if(!deserializeJson(response,answer.text,answer.length)) {
+      if(response["errorCode"].is<const char*>()) {
+        error="Somfy weigerde de rolluikopdracht";
+        Serial.printf("Connexoon opdracht %s: Somfy antwoord met foutcode\n",command.name);
+        return false;
+      }
+      Serial.printf("Connexoon opdracht %s: execId=%s\n",command.name,
+        response["execId"].is<const char*>()?"aanwezig":"ontbreekt");
+    }
+  }
+  return true;
 }

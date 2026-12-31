@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.41';
+const WEB_UI_VERSION = '0.1.42';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -973,7 +973,8 @@ function renderShutters(data) {
   $('shutters-connection').textContent=!configured?'Nog niet gekoppeld':ready?
     'Lokaal verbonden met Connexoon':data.error?'Verbinding mislukt · '+data.error:'Verbinding wordt opgebouwd…';
   $('shutters-count').textContent=ready?devices.length+' gevonden':'Nog geen actuele gegevens';
-  $('shutters-detect-status').textContent=data.lastCommandError?'Laatste opdracht mislukt · '+data.lastCommandError:
+  const recentCommandError=data.lastCommandError && Number(data.lastCommandErrorAgeMs||0)<120000;
+  $('shutters-detect-status').textContent=recentCommandError?'Laatste opdracht mislukt · '+data.lastCommandError:
     !configured?'Stel Connexoon in.':data.error||(!ready?'Bezig met uitlezen…':'');
   if(shutterPress || $('shutters-grid').querySelector('.shutter-range:active')) return;
   const favorites=shutterFavorites();
@@ -1586,6 +1587,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.28':['Een tijdelijke HTTPS-verbindingsfout met de Connexoon krijgt één veilige retry.','Seriële diagnostiek toont of Somfy een rolluikopdracht heeft geaccepteerd.'],
     '0.1.27':['De stille Somfy-opdrachten worden ook herkend wanneer Connexoon één parameter meldt.','Een seriële diagnose kan de beschikbare stille Somfy-opdrachten veilig tonen.'],
     '0.1.26':['Geschikte io-rolluiken kunnen via Connexoon op stille snelheid bewegen.'],
     '0.1.25':['De beheerpagina kan zien wanneer een uitnodiging is gebruikt of verlopen, zodat de QR-code verdwijnt.'],
@@ -1605,6 +1607,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.42':['Een eerdere Connexoon-opdrachtfout blijft niet onbeperkt in de rolluikinstellingen staan.'],
     '0.1.41':['Bij Signaaljacht blijft de pagina achter het spel op zijn plaats.'],
     '0.1.40':['Geschikte io-rolluiken hebben een knop voor stille beweging naast Stop. De keuze geldt ook voor de favorietenkaart.'],
     '0.1.39':['De gatewaystatus staat onder de naam, met tijd en datum eronder.','De dashboardkeuzes voor Rolluiken en Camera hebben rechts uitgelijnde vinkjes.'],

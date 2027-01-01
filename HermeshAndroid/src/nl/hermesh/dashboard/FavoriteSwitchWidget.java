@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
@@ -59,11 +60,9 @@ public final class FavoriteSwitchWidget extends AppWidgetProvider {
     }
     private static int[] grid(Context context,int id) {
         Bundle options=AppWidgetManager.getInstance(context).getAppWidgetOptions(id);
-        int width=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,260);
         int height=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,210);
-        if(width<=0) width=260;
         if(height<=0) height=210;
-        int columns=Math.max(2,Math.min(4,(width-20)/120));
+        int columns=FavoriteWidgetPrefs.columns(context,id);
         int rows=Math.max(2,Math.min(6,(height-60)/(WidgetStyle.load(context).compact?64:72)));
         return new int[]{rows,columns};
     }
@@ -215,7 +214,16 @@ public final class FavoriteSwitchWidget extends AppWidgetProvider {
                 RemoteViews cell=new RemoteViews(context.getPackageName(),R.layout.favorite_widget_cell);
                 styleSurface(cell,R.id.favorite_cell_fill,R.id.favorite_cell_border,style,style.card);
                 int padding=Math.round(context.getResources().getDisplayMetrics().density*(style.compact?4:6));
+                if(columns==3) padding=Math.min(padding,Math.round(context.getResources().getDisplayMetrics().density*3));
+                if(columns==4) padding=Math.min(padding,Math.round(context.getResources().getDisplayMetrics().density*2));
                 cell.setViewPadding(R.id.favorite_cell_content,padding,padding,padding,padding);
+                if(columns>2) {
+                    cell.setTextViewTextSize(R.id.favorite_name,TypedValue.COMPLEX_UNIT_SP,columns==3?10:9);
+                    cell.setTextViewTextSize(R.id.favorite_state,TypedValue.COMPLEX_UNIT_SP,columns==3?15:12);
+                    cell.setTextViewTextSize(R.id.favorite_status,TypedValue.COMPLEX_UNIT_SP,columns==3?9:8);
+                    cell.setTextViewTextSize(R.id.favorite_open,TypedValue.COMPLEX_UNIT_SP,columns==3?16:13);
+                    cell.setTextViewTextSize(R.id.favorite_close,TypedValue.COMPLEX_UNIT_SP,columns==3?16:13);
+                }
                 cell.setTextColor(R.id.favorite_name,style.text);
                 cell.setTextColor(R.id.favorite_state,style.text);
                 cell.setTextColor(R.id.favorite_status,style.muted);

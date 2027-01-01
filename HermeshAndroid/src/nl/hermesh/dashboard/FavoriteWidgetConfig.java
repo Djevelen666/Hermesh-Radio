@@ -25,7 +25,10 @@ public final class FavoriteWidgetConfig extends Activity {
     private int widgetId=AppWidgetManager.INVALID_APPWIDGET_ID;
     private LinearLayout choices,preview;
     private TextView message,count;
+    private final TextView[] columnChoices=new TextView[3];
+    private TextView columnHint;
     private Button save;
+    private int columns=2;
     private final LinkedHashSet<String> selected=new LinkedHashSet<>();
     private final LinkedHashMap<String,Option> options=new LinkedHashMap<>();
     private int generation;
@@ -60,6 +63,7 @@ public final class FavoriteWidgetConfig extends Activity {
         BACKGROUND=widgetStyle.background|0xFF000000;
         CARD=widgetStyle.card;TEXT=widgetStyle.text;MUTED=widgetStyle.muted;
         ACCENT=widgetStyle.accent;BORDER=widgetStyle.border;SELECTED=widgetStyle.selectedCard;
+        columns=FavoriteWidgetPrefs.columns(this,widgetId);
         for(String key:FavoriteWidgetPrefs.selected(this,widgetId)) if(!key.isEmpty()) selected.add(key);
 
         LinearLayout root=column();root.setBackgroundColor(BACKGROUND);root.setPadding(dp(18),dp(18),dp(18),dp(14));
@@ -82,6 +86,25 @@ public final class FavoriteWidgetConfig extends Activity {
         addGap(previewCard,10);preview=column();previewCard.addView(preview);
         content.addView(previewCard);addGap(content,18);
 
+        LinearLayout widthCard=column();widthCard.setPadding(dp(14),dp(12),dp(14),dp(14));
+        widthCard.setBackground(shape(CARD,BORDER));
+        TextView widthTitle=text("KAARTEN NAAST ELKAAR",12,ACCENT);
+        widthTitle.setTypeface(null,1);widthCard.addView(widthTitle);addGap(widthCard,10);
+        LinearLayout widthChoices=new LinearLayout(this);
+        for(int value=2;value<=4;value++) {
+            final int choice=value;
+            TextView button=text(value+" per rij",14,TEXT);
+            button.setGravity(Gravity.CENTER);button.setContentDescription(value+" kaarten naast elkaar");
+            button.setOnClickListener(v->setColumns(choice));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(44),1);
+            params.setMargins(dp(2),0,dp(2),0);widthChoices.addView(button,params);
+            columnChoices[value-2]=button;
+        }
+        widthCard.addView(widthChoices);
+        columnHint=text("",12,MUTED);columnHint.setPadding(0,dp(8),0,0);
+        widthCard.addView(columnHint);content.addView(widthCard);addGap(content,18);
+        setColumns(columns);
+
         choices=column();content.addView(choices);
         message=text("Opties laden…",13,MUTED);message.setPadding(0,dp(10),0,dp(8));content.addView(message);
 
@@ -101,11 +124,24 @@ public final class FavoriteWidgetConfig extends Activity {
     private void save() {
         if(selected.isEmpty() || selected.size()>FavoriteWidgetPrefs.MAX_ITEMS) return;
         JSONArray ids=new JSONArray();for(String key:selected) ids.put(key);
-        FavoriteWidgetPrefs.save(this,widgetId,ids);
+        FavoriteWidgetPrefs.save(this,widgetId,ids,columns);
         FavoriteSwitchWidget.clearFeedback(widgetId);
         FavoriteSwitchWidget.refresh(this,widgetId);
         setResult(RESULT_OK,new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,widgetId));
         finish();
+    }
+    private void setColumns(int value) {
+        columns=Math.max(2,Math.min(4,value));
+        for(int i=0;i<columnChoices.length;i++) {
+            TextView button=columnChoices[i];
+            if(button==null) continue;
+            boolean active=i+2==columns;
+            button.setBackground(shape(active?ACCENT:SELECTED,active?ACCENT:BORDER));
+            button.setTextColor(active?widgetStyle.onAccent:TEXT);
+            button.setSelected(active);
+        }
+        if(columnHint!=null) columnHint.setText(columns==2?
+            "Past ook op een smalle widget.":"Vergroot de widget op je startscherm als de kaarten te smal worden.");
     }
     private void updateSelection() {
         if(preview==null) return;

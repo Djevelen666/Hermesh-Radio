@@ -1,7 +1,8 @@
-param([string]$OutputName='Hermesh_0.1.27_app_update.apk')
+param([string]$OutputName='Hermesh_0.1.28_app_update.apk')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $tools=Join-Path $root 'android-build-tools'
+if(!(Test-Path $tools)) { $tools=Join-Path (Split-Path $root -Parent) 'android-build-tools' }
 $jdk=(Get-ChildItem (Join-Path $tools 'jdk') -Directory | Select-Object -First 1).FullName
 $bt=Join-Path $tools 'build-tools/android-15'
 $env:JAVA_HOME=$jdk
@@ -21,6 +22,7 @@ $aligned=Join-Path $PSScriptRoot 'build/outputs/apk/release/HermeshAndroid-relea
 & (Join-Path $bt 'zipalign.exe') -f 4 $apk $aligned
 Assert-BuildCommand
 $private=Join-Path $root 'private-security'
+if(!(Test-Path $private)) { $private=Join-Path (Split-Path $root -Parent) 'private-security' }
 New-Item -ItemType Directory -Path $private -Force | Out-Null
 $store=Join-Path $private 'Hermesh-Android-signing.p12'
 $passwordFile=Join-Path $private 'apk-signing-password.dpapi'

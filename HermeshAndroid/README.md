@@ -1,5 +1,10 @@
 # Hermesh Android
 
+Versie 0.1.28 laat per kaartenwidget kiezen tussen 2, 3 of 4 kaarten naast
+elkaar. Je kiest dit bij het toevoegen of bewerken van de widget. Smalle
+widgets tonen bij 3 of 4 kolommen compactere tekst; vergroot de widget op het
+startscherm voor meer leesruimte.
+
 Versie 0.1.27 toont in de kaartenwidget de naam die op de gateway voor de
 AHT10-sensor is ingesteld. De gateway en webinterface moeten hiervoor de
 sensornaam-API ondersteunen.

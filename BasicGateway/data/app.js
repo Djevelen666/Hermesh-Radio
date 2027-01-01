@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.48';
+const WEB_UI_VERSION = '0.1.49';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -8,10 +8,11 @@ const androidAppVersion=navigator.userAgent.match(/\bHermeshAndroid\/(\d+(?:\.\d
 // De volgorde op het scherm volgt de pinnummers, de slots blijven ongewijzigd.
 const outputSlots = [4,6,7,5];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const shutterTurtleIcon='<svg class="shutter-turtle-icon" viewBox="0 0 34 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5 16a10 10 0 0 1 20 0H5Zm4 0h4v5H9zm10 0h4v5h-4zM5 14l-4 3 4 1z"/><circle cx="28" cy="13" r="3" fill="currentColor"/></svg>';
 const bit = (mask, i) => !!(mask & (1 << i));
 let refreshing = false, acting = false, failures = 0, noticeTimer, nodesFresh = false;
 let gatewayFeedbackTimer;
-const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0,buttonTransparency:0,showShutters:true,showCamera:true};
+const appearanceDefaults={theme:'dark',accent:'blue',density:'comfortable',corners:'soft',cardStyle:'filled',background:'solid',transparency:0,buttonTransparency:0,showShutters:true,showCamera:true,dashboardColumns:2,favoriteColumns:2};
 const appearanceKey='hermeshDeviceAppearanceV1';
 const backgroundImageKey='hermeshDeviceBackgroundImageV1';
 const dashboardKey='hermeshDeviceDashboardV1';
@@ -243,6 +244,9 @@ function setAppearance(s) {
   const buttonTransparency=Math.max(0,Math.min(80,Number(s.buttonTransparency)||0));
   document.documentElement.style.setProperty('--hm-card-opacity',(100-transparency)+'%');
   document.documentElement.style.setProperty('--hm-button-opacity',(100-buttonTransparency)+'%');
+  document.documentElement.style.setProperty('--hm-dashboard-columns',String([2,3,4].includes(Number(s.dashboardColumns))?Number(s.dashboardColumns):2));
+  d.favoriteColumns=String([2,3,4].includes(Number(s.favoriteColumns))?Number(s.favoriteColumns):2);
+  document.documentElement.style.setProperty('--hm-favorite-columns',d.favoriteColumns);
   document.documentElement.style.setProperty('--hm-background-image',s.background==='photo'?(localStorage.getItem(backgroundImageKey)||'none'):'none');
   $('transparency-value').textContent=transparency+'%';
   $('button-transparency-value').textContent=buttonTransparency+'%';
@@ -255,7 +259,8 @@ function appearanceValues() {
     corners:$('setting-corners').value,cardStyle:$('setting-cards').value,
     background:$('setting-background').value,transparency:Number($('setting-transparency').value),
     buttonTransparency:Number($('setting-button-transparency').value),
-    showShutters:$('setting-show-shutters').checked,showCamera:$('setting-show-camera').checked};
+    showShutters:$('setting-show-shutters').checked,showCamera:$('setting-show-camera').checked,
+    dashboardColumns:Number($('setting-dashboard-columns').value),favoriteColumns:Number($('setting-favorite-columns').value)};
 }
 function displayPreferences(values) {
   return {
@@ -285,6 +290,8 @@ function syncAppearanceFields(values) {
   $('setting-button-transparency').value=values.buttonTransparency??0;
   $('setting-show-shutters').checked=values.showShutters!==false;
   $('setting-show-camera').checked=values.showCamera!==false;
+  $('setting-dashboard-columns').value=String([2,3,4].includes(Number(values.dashboardColumns))?Number(values.dashboardColumns):2);
+  $('setting-favorite-columns').value=String([2,3,4].includes(Number(values.favoriteColumns))?Number(values.favoriteColumns):2);
 }
 function applyGatewaySettings(s,syncName=false) {
   if(s.installationId) {
@@ -995,7 +1002,7 @@ function renderShutters(data) {
       <div class="shutter-actions${device.canSlow?' has-slow':''}" role="group" aria-label="Bediening ${label}">
         <button type="button" data-shutter-action="open" data-url="${url}" aria-label="Open ${label}" ${active&&device.canOpen?'':'disabled'}>↑ <span class="action-label">Open</span></button>
         <button type="button" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${label}" ${active&&device.canStop?'':'disabled'}>■ <span class="action-label">Stop</span></button>
-        ${device.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${label}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢 <span class="action-label">Stil</span></button>`:''}
+        ${device.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${label}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>${shutterTurtleIcon} <span class="action-label">Stil</span></button>`:''}
         <button type="button" data-shutter-action="close" data-url="${url}" aria-label="Sluit ${label}" ${active&&device.canClose?'':'disabled'}>↓ <span class="action-label">Sluit</span></button>
       </div></article>`;
   }).join('') || '<p>Geen rolluiken gevonden. Open ⋮ om opnieuw te zoeken.</p>';
@@ -1542,7 +1549,7 @@ function shutterFavoriteContent(shutter) {
   return `<div class="io-row shutter-favorite-row" role="group" aria-label="Bediening ${esc(shutter.label||'Rolluik')}">
     <div class="io-info"><b>${esc(shutter.label||'Rolluik')}</b><span>${closure===null?'Stand onbekend':closure+'% gesloten'}</span>
       <div class="shutter-favorite-actions"><button type="button" class="shutter-stop" data-shutter-action="stop" data-url="${url}" aria-label="Stop ${esc(shutter.label||'Rolluik')}" ${active&&shutter.canStop?'':'disabled'}>■</button>
-      ${shutter.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${esc(shutter.label||'Rolluik')}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>🐢</button>`:''}</div>
+      ${shutter.canSlow?`<button type="button" class="shutter-slow${slow?' selected':''}" data-shutter-slow="${url}" aria-pressed="${slow}" aria-label="Stille modus ${slow?'uit':'aan'} voor ${esc(shutter.label||'Rolluik')}" title="Langzame, stille beweging voor volgende opdrachten" ${active?'':'disabled'}>${shutterTurtleIcon}</button>`:''}</div>
     </div>
     <button type="button" class="shutter-rocker" data-shutter-rocker data-url="${url}" data-can-open="${!!shutter.canOpen}" data-can-close="${!!shutter.canClose}"
       aria-label="${esc(shutter.label||'Rolluik')}: sleep omhoog om te openen of omlaag om te sluiten; laat los om te sturen" ${active&&(shutter.canOpen||shutter.canClose)?'':'disabled'}>
@@ -1620,6 +1627,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.35':['De gateway levert de webinterface met nieuwe indelingskeuzes, een vlak schildpadicoon en een extra spel via de ondertekende OTA-update.'],
     '0.1.34':['De webinterface tekent temperatuur en luchtvochtigheid als vloeiende lijnen, ook bij minder frequente metingen.'],
     '0.1.33':['Klimaatgeschiedenis gebruikt een begrensde hoeveelheid geheugen, zodat langere periodes betrouwbaar laden.'],
     '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
@@ -1646,6 +1654,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.49':['Kies 2, 3 of 4 compacte dashboardkaarten en favorieten naast elkaar.','De stille rolluikknop gebruikt een vlak pictogram in de kleur van Stop.','Het verborgen spelmenu bevat nu ook Cijferjacht.'],
     '0.1.48':['Temperatuur en luchtvochtigheid blijven vloeiende lijnen bij minder frequente metingen; echte meetonderbrekingen zijn als gestippelde lijn zichtbaar.'],
     '0.1.47':['Grafieken voor 4, 12 en 24 uur gebruiken representatieve meetpunten uit de hele periode.','De webinterface kan vanuit Updates via wifi worden bijgewerkt.'],
     '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.','De I²C-kaart heeft dezelfde transparantie als de input- en outputkaarten; naam en meetinterval zijn uitgelijnd en de favoriete klimaatkaart is compacter.'],
@@ -1683,6 +1692,7 @@ const releaseNotes={
     '0.1.14':['Systeem en logs toont versie- en opslaggegevens en de instelling voor houtkachelmeldingen.']
   },
   android:{
+    '0.1.28':['De kaartenwidget heeft een instelbare indeling met 2, 3 of 4 kaarten per rij.'],
     '0.1.27':['De kaartenwidget toont de ingestelde naam van een AHT10-sensor.'],
     '0.1.26':['De kaartenwidget ondersteunt maximaal 24 kaarten met bladermogelijkheid, versleepbare selectie en de appstijl.'],
     '0.1.25':['De kaartenwidget ondersteunt uitgangen, rolluiken, klimaat en analoge ingangen.'],
@@ -3457,13 +3467,63 @@ function startSignalGame() {
     if(remaining===0) stopSignalGame();
   },200);
 }
+let numberGameTimer=0,numberGameStart=0,numberGameNext=1,numberGameActive=false;
+function numberGameSeconds(milliseconds) {return (milliseconds/1000).toFixed(1).replace('.',',');}
+function showNumberGameBest() {
+  const best=Number(localStorage.getItem('hermeshNumberBestMs')||0);
+  $('number-game-best').textContent=best?`${numberGameSeconds(best)}s`:'—';
+}
+function stopNumberGame() {clearInterval(numberGameTimer);numberGameTimer=0;numberGameActive=false;}
+function startNumberGame() {
+  stopNumberGame();numberGameStart=Date.now();numberGameNext=1;numberGameActive=true;
+  $('number-game-time').textContent='0,0';$('number-game-next').textContent='1';
+  $('number-game-result').textContent='';showNumberGameBest();
+  const numbers=Array.from({length:16},(_,i)=>i+1);
+  for(let i=numbers.length-1;i>0;i--) {
+    const j=Math.floor(Math.random()*(i+1));[numbers[i],numbers[j]]=[numbers[j],numbers[i]];
+  }
+  const grid=$('number-game-grid');grid.replaceChildren();
+  for(const number of numbers) {
+    const cell=document.createElement('button');cell.type='button';cell.textContent=String(number);
+    cell.setAttribute('aria-label',`Cijfer ${number}`);
+    cell.addEventListener('click',()=>{
+      if(!numberGameActive || number!==numberGameNext) return;
+      cell.disabled=true;cell.classList.add('found');numberGameNext++;
+      if(numberGameNext>16) {
+        const elapsed=Date.now()-numberGameStart;
+        $('number-game-time').textContent=numberGameSeconds(elapsed);
+        stopNumberGame();$('number-game-next').textContent='Klaar';
+        const best=Number(localStorage.getItem('hermeshNumberBestMs')||0);
+        if(!best || elapsed<best) {localStorage.setItem('hermeshNumberBestMs',String(elapsed));showNumberGameBest();$('number-game-result').textContent='Nieuw record!';}
+        else $('number-game-result').textContent='Goed gedaan!';
+      } else $('number-game-next').textContent=String(numberGameNext);
+    });
+    grid.append(cell);
+  }
+  numberGameTimer=setInterval(()=>{
+    const elapsed=Date.now()-numberGameStart;
+    $('number-game-time').textContent=numberGameSeconds(Math.min(60000,elapsed));
+    if(elapsed>=60000) {stopNumberGame();$('number-game-result').textContent='Tijd voorbij. Probeer opnieuw.';}
+  },100);
+}
+function chooseHiddenGame(game) {
+  const number=game==='number';
+  stopSignalGame();stopNumberGame();
+  $('signal-game-mode').hidden=number;$('number-game-mode').hidden=!number;
+  $('signal-game-choice').setAttribute('aria-pressed',String(!number));
+  $('number-game-choice').setAttribute('aria-pressed',String(number));
+  if(number) startNumberGame();else startSignalGame();
+}
 document.querySelector('.settings-link').addEventListener('click',event=>{
   const now=Date.now();gearTaps=now-lastGearTap<1400?gearTaps+1:1;lastGearTap=now;
-  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();document.documentElement.classList.add('signal-game-open');startSignalGame();}
+  if(gearTaps===10) {event.preventDefault();gearTaps=0;signalGame.showModal();document.documentElement.classList.add('signal-game-open');chooseHiddenGame('signal');}
 });
 $('signal-game-start').addEventListener('click',startSignalGame);
+$('number-game-start').addEventListener('click',startNumberGame);
+$('signal-game-choice').addEventListener('click',()=>chooseHiddenGame('signal'));
+$('number-game-choice').addEventListener('click',()=>chooseHiddenGame('number'));
 $('signal-game-close').addEventListener('click',()=>signalGame.close());
-signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();});
+signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();stopNumberGame();});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='thermostat-form') return;
   e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);

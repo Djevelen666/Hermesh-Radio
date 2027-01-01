@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.46';
+const WEB_UI_VERSION = '0.1.47';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -399,6 +399,7 @@ async function loadBrowserAccess() {
     if(location.hash==='#shutters') loadShuttersConfig();
     $('access-panel').hidden=false;
     $('ota-panel').hidden=false;
+    $('web-update-panel').hidden=false;
     $('remote-update-panel').hidden=false;
     $('updates-access-note').hidden=true;
     $('install-reset-panel').hidden=!gatewaySettings.installationId;
@@ -421,7 +422,7 @@ async function loadBrowserAccess() {
     if(error.message==='HTTP 401' || error.message==='HTTP 403') {
       clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
       isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true;
-      $('access-panel').hidden=true; $('ota-panel').hidden=true; $('remote-update-panel').hidden=true;
+      $('access-panel').hidden=true; $('ota-panel').hidden=true; $('remote-update-panel').hidden=true; $('web-update-panel').hidden=true;
       $('updates-access-note').textContent='Dit toestel heeft geen beheerderstoegang. Meld je aan als hoofdbeheerder.';
       $('updates-access-note').hidden=false;$('install-reset-panel').hidden=true;
       $('manage-access-note').textContent='Dit toestel heeft momenteel geen hoofdbeheerderstoegang. Controleer de aanmelding.';
@@ -1619,6 +1620,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.33':['Klimaatgeschiedenis gebruikt een begrensde hoeveelheid geheugen, zodat langere periodes betrouwbaar laden.'],
     '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
     '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
     '0.1.30':['Grote TLS-buffers worden in PSRAM geplaatst, zodat app- en Connexoon-verbindingen elkaar minder snel blokkeren.'],
@@ -1643,6 +1645,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.47':['Grafieken voor 4, 12 en 24 uur gebruiken representatieve meetpunten uit de hele periode.','De webinterface kan vanuit Updates via wifi worden bijgewerkt.'],
     '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.','De I²C-kaart heeft dezelfde transparantie als de input- en outputkaarten; naam en meetinterval zijn uitgelijnd en de favoriete klimaatkaart is compacter.'],
     '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
     '0.1.44':['Het versieoverzicht beschrijft de TLS-geheugenverbetering in de gateway.'],
@@ -1944,7 +1947,7 @@ function drawChart(target, data, kind) {
   }
   const runs=[];
   let run=[];
-  const maxGap=Math.max(60,(Number(data.intervalSeconds)||0)*3);
+  const maxGap=Math.max(60,Math.max(Number(data.intervalSeconds)||0,Number(data.plotIntervalSeconds)||0)*3);
   for(let i=0;i<points.length;i++) {
     const t=points[i][0];
     if(run.length && t-run[run.length-1].t>maxGap) { runs.push(run); run=[]; }
@@ -2057,7 +2060,7 @@ async function loadClimateHistory() {
     if(sequence!==historyRequest || id!==historyNode) return;
     historyData=data; drawHistory();
     $('history-status').textContent=data.points.length
-      ? `${data.points.length} metingen · ingesteld meetinterval ${formatHistoryInterval(data.intervalSeconds)} · bijgewerkt ${new Date(data.now*1000).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`
+      ? `${data.points.length} meetpunten · ingesteld meetinterval ${formatHistoryInterval(data.intervalSeconds)} · bijgewerkt ${new Date(data.now*1000).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`
       : 'Nog geen opgeslagen metingen voor deze periode.';
   } catch(error) {
     if(sequence!==historyRequest || id!==historyNode) return;

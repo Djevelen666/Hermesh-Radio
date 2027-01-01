@@ -70,17 +70,24 @@ void HMClimateHistory::record(uint32_t id,int16_t temperature10,uint16_t humidit
 }
 
 size_t HMClimateHistory::read(uint32_t id,uint32_t since,uint32_t until,Point* out,size_t capacity) {
-  if(!_fs || !out || since>until || until-since>86400UL) return 0;
+  if(!_fs || !out || !capacity || since>until || until-since>86400UL) return 0;
   size_t count=0;
+  size_t lastBucket=capacity;
   for(uint32_t day=since/86400UL;day<=until/86400UL;++day) {
     char path[32]; pathFor(path,sizeof(path),id,day);
     File f=_fs->open(path,"r");
     if(!f) continue;
     Point point;
-    while(count<capacity && f.read((uint8_t*)&point,sizeof(point))==sizeof(point)) {
+    while(f.read((uint8_t*)&point,sizeof(point))==sizeof(point)) {
       if(point.timestamp>=since && point.timestamp<=until &&
-         point.temperature10>=-400 && point.temperature10<=850 && point.humidity10<=1000)
-        out[count++]=point;
+         point.temperature10>=-400 && point.temperature10<=850 && point.humidity10<=1000) {
+        // Neem een echt meetpunt per tijdvak. Zo blijft de hele gekozen periode
+        // zichtbaar zonder duizenden punten tegelijk in het geheugen te laden.
+        size_t bucket=(uint64_t)(point.timestamp-since)*capacity/(until-since+1UL);
+        if(count && bucket<lastBucket) continue;
+        if(count && bucket==lastBucket) out[count-1]=point;
+        else if(count<capacity) { out[count++]=point; lastBucket=bucket; }
+      }
     }
     f.close();
   }

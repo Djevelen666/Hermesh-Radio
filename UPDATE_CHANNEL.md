@@ -53,7 +53,13 @@ geen TLS-privesleutel tussen verschillende gateways.
 
 ## Webbestanden en Android-app
 
-De firmware-OTA werkt op de toepassingspartitie. De webbestanden blijven in
-LittleFS en worden momenteel nog via `/update` of USB bijgewerkt. Ook de
-Android-APK heeft een eigen distributie- en installatiepad. Deze twee
-onderdelen zijn nog geen onderdeel van de automatische ESP32-firmwareupdate.
+Vanaf gateway 0.1.33 bevat de firmware-OTA ook de vier webbestanden. De nieuwe
+firmware plaatst ze bij de eerste start in LittleFS, vóórdat de webserver
+begint. Bestaande nodegegevens, instellingen en sleutels worden niet gewist.
+Bij een mislukte webinstallatie wordt de OTA-boot teruggedraaid. De aparte
+webupload via `/update` en USB blijft beschikbaar. Genereer vóór een build
+`BasicGateway/HM_WebAssets.h` met `node Hermesh_ReleaseTools/embed-web.mjs`.
+Een handmatig geïnstalleerde nieuwere webversie wordt niet teruggezet.
+
+De Android-APK heeft een eigen distributie- en installatiepad en is geen
+onderdeel van de ESP32-firmwareupdate.

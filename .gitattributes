@@ -1,0 +1,3 @@
+# De manifesthandtekening geldt voor de exacte bytes van stable.json.
+updates/stable.json -text
+updates/stable.sig -text

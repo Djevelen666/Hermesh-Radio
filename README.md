@@ -6,7 +6,7 @@ Deze repository bevat de Hermesh-broncode en is de openbare updatebron voor de
 Hermesh ESP32-S3-gateway. De actuele gatewaybron staat in `BasicGateway/`,
 `HermeshGateway/`, `HermeshCommon/` en `HermeshCrypto/`. De Uno-node staat in
 `BasicNode/` en `HermeshNode/`.
-De huidige bronversies zijn gateway 0.1.32, webinterface 0.1.46, Uno-node 0.1.4 en Android-app 0.1.27. Onder `hardware/rp2354b-r14/` staan de nieuwste bestaande AC- en DC-schema's als EasyEDA JSON. Deze R14-schema's zijn nog geen gerouteerde of gevalideerde productieprinten.
+De huidige bronversies zijn gateway 0.1.33, webinterface 0.1.47, Uno-node 0.1.4 en Android-app 0.1.27. Onder `hardware/rp2354b-r14/` staan de nieuwste bestaande AC- en DC-schema's als EasyEDA JSON. Deze R14-schema's zijn nog geen gerouteerde of gevalideerde productieprinten.
 De gateway controleert `updates/stable.json` en `updates/stable.sig` via HTTPS.
 Een release bestaat uit een ESP32-toepassingsbestand in `firmware/` en een met
 de afzonderlijk bewaarde Hermesh-ondertekensleutel ondertekend manifest.
@@ -28,10 +28,11 @@ via een vertrouwde lokale firmware-update moet worden geinstalleerd.
 
 Zie `UPDATE_CHANNEL.md` voor de migratie en
 `Hermesh_ReleaseTools/package-update.mjs` voor het maken van een release.
-De ondertekende gatewayfirmware `0.1.14` staat in `firmware/`; manifest en
-handtekening staan in `updates/`. De OTA-installatie is op de testgateway
-uitgevoerd en na een extra herstart gecontroleerd.
-De nieuwere gatewaybron is hier beschikbaar, maar is nog geen ondertekende OTA-release. De webinterface wordt apart naar LittleFS geupload.
+De ondertekende gatewayfirmware `0.1.33` staat in `firmware/`; manifest en
+handtekening staan in `updates/`. De eerdere OTA-installatie van `0.1.14`
+is op de testgateway gecontroleerd. De nieuwe release moet nog fysiek worden
+geïnstalleerd en gecontroleerd.
+De gatewayfirmware vanaf 0.1.33 bevat ook de vier openbare webbestanden. Na een geslaagde OTA-installatie zet de gateway deze in LittleFS; nodegegevens, instellingen en sleutels blijven staan. De bestaande handmatige webupload via `/update` blijft beschikbaar.
 
 ## Bouwen
 
@@ -40,6 +41,14 @@ Kies voor de ESP32-S3 16 MB flash en de sketchspecifieke `partitions.csv`;
 de beide OTA-partities zijn elk 3 MB. Zie `BasicGateway/OTA_PARTITION_NOTES.md`
 voor de exacte Arduino CLI-opdracht. De Uno-node gebruikt dezelfde
 LoRa-library en staat los van de gateway-OTA.
+
+Voer vóór elke gatewaybuild `node Hermesh_ReleaseTools/embed-web.mjs` uit.
+Dit genereert `BasicGateway/HM_WebAssets.h` uit de vier webbestanden in
+`BasicGateway/data/`. Verhoog `WEB_UI_VERSION` bij webwijzigingen.
+
+Voor later: onderzoek Matter-apparaten als lokale koppeling in Hermesh en
+Hermesh als Matter-brug naar andere smarthome-apps. Controleer eerst of de
+controller naast de bestaande gatewayfuncties binnen de ESP32-middelen past.
 
 ## Reolink-camera
 

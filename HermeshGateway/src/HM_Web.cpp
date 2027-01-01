@@ -702,8 +702,8 @@ void HMWeb::sendClimateHistory() {
     ? node.ahtInterval : Hermesh::AHT_INTERVAL_DEFAULT;
   uint32_t now=HMClimateHistory::currentTime();
   if(!now) { _server.send(503,"application/json","{\"error\":\"Gatewaytijd nog niet gesynchroniseerd\"}"); return; }
-  size_t capacity=(size_t)((hours*3600UL)/Hermesh::AHT_INTERVAL_MIN)+1;
-  if(capacity>HMClimateHistory::MAX_POINTS) capacity=HMClimateHistory::MAX_POINTS;
+  // 256 punten vullen ook op een telefoon de grafiek, met een vaste kleine buffer.
+  constexpr size_t capacity=256;
   auto* points=(HMClimateHistory::Point*)malloc(capacity*sizeof(HMClimateHistory::Point));
   if(!points) { _server.send(503,"application/json","{\"error\":\"Onvoldoende geheugen\"}"); return; }
   size_t count=_gateway->readClimateHistory((uint32_t)id,now-hours*3600UL,now,points,capacity);
@@ -711,8 +711,9 @@ void HMWeb::sendClimateHistory() {
   _server.setContentLength(CONTENT_LENGTH_UNKNOWN);
   _server.send(200,"application/json"," ");
   char chunk[512], item[48];
-  snprintf(chunk,sizeof(chunk),"{\"now\":%lu,\"intervalSeconds\":%u,\"points\":[",
-    (unsigned long)now,(unsigned)intervalSeconds);
+  uint32_t plotIntervalSeconds=(hours*3600UL+capacity-1)/capacity;
+  snprintf(chunk,sizeof(chunk),"{\"now\":%lu,\"intervalSeconds\":%u,\"plotIntervalSeconds\":%lu,\"points\":[",
+    (unsigned long)now,(unsigned)intervalSeconds,(unsigned long)plotIntervalSeconds);
   size_t used=strlen(chunk);
   for(size_t i=0;i<count;++i) {
     int len=snprintf(item,sizeof(item),"%s[%lu,%d,%u]",i?",":"",(unsigned long)points[i].timestamp,

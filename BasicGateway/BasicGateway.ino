@@ -14,6 +14,7 @@
 #include "HM_TlsIdentity.h"
 #include "HM_UsbWebUpload.h"
 #include "HM_WifiSetup.h"
+#include "HM_WebBundle.h"
 #include <time.h>
 #include <ctype.h>
 
@@ -131,6 +132,13 @@ void setup() {
     rollbackOtaIfPending(F("LittleFS niet beschikbaar"));
     while (true) delay(1000);
   }
+#ifndef HERMESH_TLS_MIGRATION
+  if (!installHermeshWebBundle(LittleFS)) {
+    Serial.println(F("ERROR: OTA-webbestanden konden niet worden geïnstalleerd"));
+    rollbackOtaIfPending(F("webbestanden installeren mislukt"));
+    while (true) delay(1000);
+  }
+#endif
   if (!loadHermeshTlsIdentity(LittleFS)) {
     Serial.println(F("ERROR: TLS-identiteit ontbreekt"));
     rollbackOtaIfPending(F("TLS-identiteit ontbreekt"));

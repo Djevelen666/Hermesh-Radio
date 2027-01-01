@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.47';
+const WEB_UI_VERSION = '0.1.48';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -1620,6 +1620,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.34':['De webinterface tekent temperatuur en luchtvochtigheid als vloeiende lijnen, ook bij minder frequente metingen.'],
     '0.1.33':['Klimaatgeschiedenis gebruikt een begrensde hoeveelheid geheugen, zodat langere periodes betrouwbaar laden.'],
     '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
     '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
@@ -1645,6 +1646,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.48':['Temperatuur en luchtvochtigheid blijven vloeiende lijnen bij minder frequente metingen; echte meetonderbrekingen zijn als gestippelde lijn zichtbaar.'],
     '0.1.47':['Grafieken voor 4, 12 en 24 uur gebruiken representatieve meetpunten uit de hele periode.','De webinterface kan vanuit Updates via wifi worden bijgewerkt.'],
     '0.1.46':['Gevonden I²C-sensoren kunnen een eigen naam krijgen. De naam verschijnt bij de klimaatkaart, geschiedenis, automatisering en thermostaatselectie.','De I²C-kaart heeft dezelfde transparantie als de input- en outputkaarten; naam en meetinterval zijn uitgelijnd en de favoriete klimaatkaart is compacter.'],
     '0.1.45':['Rolluikknoppen blijven beschikbaar wanneer Somfy tijdelijk offline meldt; de melding blijft zichtbaar bij het rolluik.'],
@@ -1932,7 +1934,7 @@ function drawChart(target, data, kind) {
   const x=t=>left+(Math.max(start,Math.min(end,t))-start)/(end-start)*(right-left);
   const y=v=>bottom-(v-low)/(high-low)*(bottom-top);
   const fmt=v=>v.toLocaleString('nl-NL',{maximumFractionDigits:1});
-  let grid='', line='', dots='';
+  let grid='', line='', gaps='', dots='';
   for(let i=0;i<=4;i++) {
     const v=low+(high-low)*i/4, yy=y(v);
     grid+=`<line class="chart-grid" x1="${left}" y1="${yy}" x2="${right}" y2="${yy}"/><text class="chart-label" x="${left-7}" y="${yy+4}" text-anchor="end">${fmt(v)}</text>`;
@@ -1947,7 +1949,15 @@ function drawChart(target, data, kind) {
   }
   const runs=[];
   let run=[];
-  const maxGap=Math.max(60,Math.max(Number(data.intervalSeconds)||0,Number(data.plotIntervalSeconds)||0)*3);
+  const intervals=[];
+  for(let i=1;i<points.length;i++) {
+    const gap=points[i][0]-points[i-1][0];
+    if(gap>0) intervals.push(gap);
+  }
+  intervals.sort((a,b)=>a-b);
+  // Een enkele lange uitval mag niet als normaal meetritme meetellen.
+  const typicalGap=intervals.length?Math.min(intervals[Math.floor(intervals.length/2)],900):0;
+  const maxGap=Math.max(60,Math.max(Number(data.intervalSeconds)||0,Number(data.plotIntervalSeconds)||0,typicalGap)*3);
   for(let i=0;i<points.length;i++) {
     const t=points[i][0];
     if(run.length && t-run[run.length-1].t>maxGap) { runs.push(run); run=[]; }
@@ -1955,9 +1965,15 @@ function drawChart(target, data, kind) {
   }
   if(run.length) runs.push(run);
   const number=v=>v.toFixed(1);
-  for(const segment of runs) {
+  for(let segmentIndex=0;segmentIndex<runs.length;segmentIndex++) {
+    const segment=runs[segmentIndex];
+    if(segmentIndex) {
+      const previousRun=runs[segmentIndex-1];
+      const previous=previousRun[previousRun.length-1], next=segment[0];
+      gaps+=`M${number(previous.x)} ${number(previous.y)} L${number(next.x)} ${number(next.y)} `;
+    }
     if(segment.length===1) {
-      dots+=`<circle class="chart-dot" cx="${number(segment[0].x)}" cy="${number(segment[0].y)}" r="3.5"/>`;
+      if(points.length===1) dots+=`<circle class="chart-dot" cx="${number(segment[0].x)}" cy="${number(segment[0].y)}" r="3.5"/>`;
       continue;
     }
     line+=`M${number(segment[0].x)} ${number(segment[0].y)} `;
@@ -1978,7 +1994,7 @@ function drawChart(target, data, kind) {
   el.innerHTML=`<div class="chart-readout" role="status" hidden></div>
     <svg viewBox="0 0 ${width} ${height}" role="slider" tabindex="0" aria-label="${label}: meetpunt kiezen"
       aria-valuemin="0" aria-valuemax="${points.length-1}" aria-valuenow="0" aria-valuetext="Gebruik de pijltjestoetsen om een meting te kiezen"
-      class="chart-${kind}">${grid}<path class="chart-line" d="${line}"/>${dots}
+      class="chart-${kind}">${grid}<path class="chart-line chart-gap-line" d="${gaps}"/><path class="chart-line" d="${line}"/>${dots}
       <line class="chart-cursor" y1="${top}" y2="${bottom}" hidden/><circle class="chart-cursor-dot" r="6" hidden/></svg>
     <small class="chart-hint">Tik of sleep over de grafiek voor waarde en tijdstip.</small>`;
   const svg=el.querySelector('svg'), cursor=el.querySelector('.chart-cursor');

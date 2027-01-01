@@ -13,3 +13,4 @@ Na OTA en een extra reset bleef `app1` actief met OTA-status `VALID`; HTTPS,
 de RFM95 en de beveiligde verbinding met beide bestaande nodes werkten.
 Vanaf release `0.1.33` worden de webbestanden met de firmware meegeleverd en
 bij de eerste boot in LittleFS geplaatst. De Android-app blijft apart.
+Het huidige stable-manifest verwijst naar gateway `0.1.34` met Web `0.1.48`.

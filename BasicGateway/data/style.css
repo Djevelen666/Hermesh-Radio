@@ -152,6 +152,7 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 .chart-grid{stroke:#526b7a;stroke-width:1;opacity:.5}
 .chart-label{fill:currentColor;font:12px system-ui,sans-serif}
 .chart-line{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.chart-gap-line{stroke-dasharray:5 5;opacity:.65}
 .thermostat-history-chart .chart-line{stroke:var(--hm-accent)}
 .chart-temperature .chart-line{stroke:#f59e0b}
 .chart-temperature .chart-dot{fill:#f59e0b}

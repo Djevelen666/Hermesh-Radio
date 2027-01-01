@@ -28,17 +28,19 @@ static const char WEB_UPDATE_PAGE[] PROGMEM = R"HTML(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hermesh - Webinterface bijwerken</title>
 <style>
-body{font-family:Arial,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;background:#111827;color:#f9fafb}
-main{background:#1f2937;padding:1.25rem;border-radius:12px}
-input,button{font:inherit;margin:.5rem 0;padding:.7rem;border-radius:8px}
-button{border:0;background:#16a34a;color:white;font-weight:bold}
-small{color:#cbd5e1}#result{white-space:pre-wrap;margin-top:1rem}
-a{color:#93c5fd}
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101820;color:#e8eef2}
+*{box-sizing:border-box}body{max-width:700px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.45rem;margin:0 0 16px}main{background:#192936;border:1px solid #304554;padding:18px;border-radius:12px}
+p{color:#aabac7;line-height:1.45}input,button{font:inherit}input{display:block;width:100%;margin:12px 0;padding:10px;border:1px solid #304554;border-radius:8px;background:#15232f;color:#e8eef2}
+button{min-height:48px;padding:8px 14px;border:1px solid #304554;border-radius:8px;background:#315c75;color:#fff;font-weight:650;cursor:pointer}
+button:hover,button:focus-visible{filter:brightness(1.12);border-color:#60a5fa}a{color:#93c5fd}
+#result{white-space:pre-wrap;margin-top:14px;color:#aabac7;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
-<h1>Hermesh webinterface bijwerken</h1>
+<h1>Hermesh · Geavanceerd herstel</h1>
 <main>
+<h2>Webbestanden uploaden</h2>
 <p>Selecteer één of meer webbestanden. Alleen <b>index.html</b>, <b>style.css</b>, <b>app.js</b> en <b>qrcode.js</b> worden geaccepteerd.</p>
 <p><b>De node-registratie blijft behouden.</b> Dit scherm schrijft uitsluitend de geselecteerde webbestanden en formatteert LittleFS nooit.</p>
 <input id="files" type="file" multiple accept=".html,.css,.js">

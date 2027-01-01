@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.50';
+const WEB_UI_VERSION = '0.1.51';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -404,8 +404,7 @@ async function loadBrowserAccess() {
     $('camera-settings-open').hidden=false;
     if(location.hash==='#shutters') loadShuttersConfig();
     $('access-panel').hidden=false;
-    $('ota-panel').hidden=false;
-    $('web-update-panel').hidden=false;
+    $('advanced-recovery').hidden=false;
     $('remote-update-panel').hidden=false;
     $('updates-access-note').hidden=true;
     $('install-reset-panel').hidden=!gatewaySettings.installationId;
@@ -428,7 +427,7 @@ async function loadBrowserAccess() {
     if(error.message==='HTTP 401' || error.message==='HTTP 403') {
       clearTimeout(accessRetryTimer);accessRetryTimer=0;accessRetryDelay=3000;
       isAdmin=false; $('shutters-config-panel').hidden=true; $('camera-settings-open').hidden=true;
-      $('access-panel').hidden=true; $('ota-panel').hidden=true; $('remote-update-panel').hidden=true; $('web-update-panel').hidden=true;
+      $('access-panel').hidden=true; $('advanced-recovery').hidden=true; $('remote-update-panel').hidden=true;
       $('updates-access-note').textContent='Dit toestel heeft geen beheerderstoegang. Meld je aan als hoofdbeheerder.';
       $('updates-access-note').hidden=false;$('install-reset-panel').hidden=true;
       $('manage-access-note').textContent='Dit toestel heeft momenteel geen hoofdbeheerderstoegang. Controleer de aanmelding.';
@@ -1626,6 +1625,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.37':['Handmatige firmware- en webuploads staan onder Geavanceerd herstel. De webuploadpagina gebruikt de Hermesh-opmaak.'],
     '0.1.36':['De nieuwe webinterface plaatst de 2/3/4-indelingskeuze in het menu van de dashboardkaarten.'],
     '0.1.35':['De gateway levert de webinterface met nieuwe indelingskeuzes, een vlak schildpadicoon en een extra spel via de ondertekende OTA-update.'],
     '0.1.34':['De webinterface tekent temperatuur en luchtvochtigheid als vloeiende lijnen, ook bij minder frequente metingen.'],
@@ -1654,6 +1654,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.51':['Handmatige firmware- en webuploads zijn samengebracht onder Geavanceerd herstel.','De uploadknoppen hebben dezelfde Hermesh-opmaak.'],
     '0.1.50':['De indeling met 2, 3 of 4 kaarten staat nu in het ⋯-menu van de betreffende dashboardkaart.','Het kaartmenu toont de actieve keuzes duidelijker en groepeert de volgordeknoppen.'],
     '0.1.49':['Kies 2, 3 of 4 compacte dashboardkaarten en favorieten naast elkaar.','De stille rolluikknop gebruikt een vlak pictogram in de kleur van Stop.','Het verborgen spelmenu bevat nu ook Cijferjacht.'],
     '0.1.48':['Temperatuur en luchtvochtigheid blijven vloeiende lijnen bij minder frequente metingen; echte meetonderbrekingen zijn als gestippelde lijn zichtbaar.'],

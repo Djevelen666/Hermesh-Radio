@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.50">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.51">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.50&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.51&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -228,7 +228,7 @@
         <h2>Versie Beheer</h2>
         <nav class="system-menu" aria-label="Systeembeheer">
           <a href="#versions"><strong>Versies en opslag</strong><small>Versies, wijzigingen en geheugen</small><span aria-hidden="true">›</span></a>
-          <a href="#updates"><strong>Updates</strong><small>Zoeken of firmwarebestand kiezen</small><span aria-hidden="true">›</span></a>
+          <a href="#updates"><strong>Updates</strong><small>Automatisch bijwerken en herstel</small><span aria-hidden="true">›</span></a>
         </nav>
       </section>
       <section class="panel">
@@ -308,20 +308,26 @@
           <a id="app-update-download" class="button-link" href="https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk" hidden>Update downloaden</a>
         </div>
       </section>
-      <section id="ota-panel" class="panel" hidden>
-        <h2>Firmwarebestand uploaden</h2>
-        <p>Kies een ESP32-S3 firmwarebestand (.bin). De gateway controleert het bestand, schrijft naar de inactieve OTA-partitie en start daarna opnieuw op.</p>
-        <label class="ota-file-label" for="ota-file">Firmwarebestand</label>
-        <input id="ota-file" type="file" accept=".bin,application/octet-stream">
-        <button id="ota-upload" type="button">Firmware uploaden</button>
-        <progress id="ota-progress" max="100" value="0" hidden></progress>
-        <small id="ota-status" class="ota-status" role="status" aria-live="polite"></small>
-      </section>
-      <section id="web-update-panel" class="panel" hidden>
-        <h2>Webinterface bijwerken</h2>
-        <p>Upload de nieuwste webbestanden via wifi naar de gateway.</p>
-        <a class="button-link" href="/update">Webbestanden uploaden</a>
-      </section>
+      <details id="advanced-recovery" class="panel advanced-recovery" hidden>
+        <summary>Geavanceerd herstel <span aria-hidden="true">▾</span></summary>
+        <p>Gebruik deze handmatige uploads alleen als de gewone update niet werkt.</p>
+        <div class="manual-update-grid">
+          <section id="ota-panel" class="manual-update-item">
+            <h2>Gatewayfirmware</h2>
+            <p>Kies een ESP32-S3-firmwarebestand (.bin). De gateway controleert het bestand en start na de update opnieuw op.</p>
+            <label class="ota-file-label" for="ota-file">Firmwarebestand</label>
+            <input id="ota-file" type="file" accept=".bin,application/octet-stream">
+            <button id="ota-upload" class="manual-upload-button" type="button">Firmware uploaden</button>
+            <progress id="ota-progress" max="100" value="0" hidden></progress>
+            <small id="ota-status" class="ota-status" role="status" aria-live="polite"></small>
+          </section>
+          <section id="web-update-panel" class="manual-update-item">
+            <h2>Webinterface</h2>
+            <p>Upload losse webbestanden als de pagina hersteld moet worden.</p>
+            <a class="manual-upload-button" href="/update">Webbestanden uploaden</a>
+          </section>
+        </div>
+      </details>
     </div>
   </main>
   <dialog id="app-download-qr-dialog" class="app-qr-dialog" aria-label="QR-code voor Hermesh-app">
@@ -349,6 +355,6 @@
       <button type="button" id="number-game-start">Opnieuw spelen</button>
     </section>
   </dialog>
-  <script src="/app.js?v=0.1.50"></script>
+  <script src="/app.js?v=0.1.51"></script>
 </body>
 </html>

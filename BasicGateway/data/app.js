@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.49';
+const WEB_UI_VERSION = '0.1.50';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -260,7 +260,8 @@ function appearanceValues() {
     background:$('setting-background').value,transparency:Number($('setting-transparency').value),
     buttonTransparency:Number($('setting-button-transparency').value),
     showShutters:$('setting-show-shutters').checked,showCamera:$('setting-show-camera').checked,
-    dashboardColumns:Number($('setting-dashboard-columns').value),favoriteColumns:Number($('setting-favorite-columns').value)};
+    dashboardColumns:Number(deviceAppearance?.dashboardColumns ?? settings.dashboardColumns ?? 2),
+    favoriteColumns:Number(deviceAppearance?.favoriteColumns ?? settings.favoriteColumns ?? 2)};
 }
 function displayPreferences(values) {
   return {
@@ -290,8 +291,6 @@ function syncAppearanceFields(values) {
   $('setting-button-transparency').value=values.buttonTransparency??0;
   $('setting-show-shutters').checked=values.showShutters!==false;
   $('setting-show-camera').checked=values.showCamera!==false;
-  $('setting-dashboard-columns').value=String([2,3,4].includes(Number(values.dashboardColumns))?Number(values.dashboardColumns):2);
-  $('setting-favorite-columns').value=String([2,3,4].includes(Number(values.favoriteColumns))?Number(values.favoriteColumns):2);
 }
 function applyGatewaySettings(s,syncName=false) {
   if(s.installationId) {
@@ -1627,6 +1626,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.36':['De nieuwe webinterface plaatst de 2/3/4-indelingskeuze in het menu van de dashboardkaarten.'],
     '0.1.35':['De gateway levert de webinterface met nieuwe indelingskeuzes, een vlak schildpadicoon en een extra spel via de ondertekende OTA-update.'],
     '0.1.34':['De webinterface tekent temperatuur en luchtvochtigheid als vloeiende lijnen, ook bij minder frequente metingen.'],
     '0.1.33':['Klimaatgeschiedenis gebruikt een begrensde hoeveelheid geheugen, zodat langere periodes betrouwbaar laden.'],
@@ -1654,6 +1654,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.50':['De indeling met 2, 3 of 4 kaarten staat nu in het ⋯-menu van de betreffende dashboardkaart.','Het kaartmenu toont de actieve keuzes duidelijker en groepeert de volgordeknoppen.'],
     '0.1.49':['Kies 2, 3 of 4 compacte dashboardkaarten en favorieten naast elkaar.','De stille rolluikknop gebruikt een vlak pictogram in de kleur van Stop.','Het verborgen spelmenu bevat nu ook Cijferjacht.'],
     '0.1.48':['Temperatuur en luchtvochtigheid blijven vloeiende lijnen bij minder frequente metingen; echte meetonderbrekingen zijn als gestippelde lijn zichtbaar.'],
     '0.1.47':['Grafieken voor 4, 12 en 24 uur gebruiken representatieve meetpunten uit de hele periode.','De webinterface kan vanuit Updates via wifi worden bijgewerkt.'],
@@ -2231,21 +2232,39 @@ function ensureCardMenus() {
 }
 const cardDialog=document.createElement('dialog');
 cardDialog.className='card-options-dialog';
-cardDialog.innerHTML=`<div class="card-options-head"><strong>Kaartopties</strong>
+cardDialog.innerHTML=`<div class="card-options-head"><div><small>Dashboardkaart</small><strong data-card-title>Kaartopties</strong></div>
   <button type="button" data-card-action="close" aria-label="Sluiten">×</button></div>
-  <p>Houd een kaart of favoriet ingedrukt en sleep deze naar de gewenste plek. Knoppen en de thermostaatring blijven bedienbaar.</p>
-  <div class="card-options-actions">
-    <button type="button" data-card-action="up">↑ Eerder</button>
-    <button type="button" data-card-action="down">↓ Later</button>
-    <button type="button" data-card-action="small">↔ Smaller</button>
-    <button type="button" data-card-action="large">↔ Breder</button>
-  </div><button type="button" data-card-action="retry" hidden>Indeling opnieuw opslaan</button>
-  <div class="card-favorite-order"></div>`;
+  <div class="card-option-group"><strong>Breedte van deze kaart</strong>
+    <div class="card-option-choices card-width-choices" role="group" aria-label="Kaartbreedte">
+      <button type="button" data-card-action="small">Compact</button>
+      <button type="button" data-card-action="large">Breed</button>
+    </div></div>
+  <div class="card-option-group"><strong data-card-columns-title>Kaarten naast elkaar</strong>
+    <div class="card-option-choices" role="group" aria-label="Aantal naast elkaar">
+      <button type="button" data-card-columns="2">2</button>
+      <button type="button" data-card-columns="3">3</button>
+      <button type="button" data-card-columns="4">4</button>
+    </div><small data-card-columns-hint></small></div>
+  <details class="card-order-details"><summary>Volgorde aanpassen</summary>
+    <p>Je kunt kaarten en favorieten ook lang indrukken en verslepen.</p>
+    <div class="card-options-actions"><button type="button" data-card-action="up">↑ Eerder</button>
+      <button type="button" data-card-action="down">↓ Later</button></div>
+    <div class="card-favorite-order"></div></details>
+  <button type="button" data-card-action="retry" hidden>Indeling opnieuw opslaan</button>`;
 document.body.append(cardDialog);
 function openCardOptions(card) {
   if(!dashboardReady || !card || cardDialog.open) return;
   dashboardMenuCard=card;
   const cards=dashboardCards(), i=cards.indexOf(card);
+  const isFavorites=card.dataset.card==='favorites';
+  cardDialog.querySelector('[data-card-title]').textContent=card.querySelector('.dashboard-content h2')?.textContent?.trim()||'Kaartopties';
+  cardDialog.querySelector('[data-card-columns-title]').textContent=isFavorites?'Favorieten naast elkaar':'Compacte dashboardkaarten naast elkaar';
+  cardDialog.querySelector('[data-card-columns-hint]').textContent=isFavorites?'Indeling binnen deze favorietenkaart.':'Dashboardraster op dit toestel; brede kaarten blijven breed.';
+  const selectedColumns=Number(isFavorites?settings.favoriteColumns:settings.dashboardColumns)||2;
+  for(const button of cardDialog.querySelectorAll('[data-card-columns]')) button.setAttribute('aria-pressed',String(Number(button.dataset.cardColumns)===selectedColumns));
+  const compact=matchMedia('(max-width:700px)').matches?card.dataset.mobileSpan==='1':card.dataset.span==='1';
+  cardDialog.querySelector('[data-card-action="small"]').setAttribute('aria-pressed',String(compact));
+  cardDialog.querySelector('[data-card-action="large"]').setAttribute('aria-pressed',String(!compact));
   cardDialog.querySelector('[data-card-action="retry"]').hidden=!dashboardDirty;
   cardDialog.querySelector('[data-card-action="up"]').disabled=i<=0;
   cardDialog.querySelector('[data-card-action="down"]').disabled=i>=cards.length-1;
@@ -2272,6 +2291,15 @@ cardDialog.addEventListener('click',e=>{
   if(e.target===cardDialog) { cardDialog.close(); return; }
   const b=e.target.closest('button'), card=dashboardMenuCard;
   if(!b || !card) return;
+  if(b.dataset.cardColumns) {
+    const columns=Number(b.dataset.cardColumns), key=card.dataset.card==='favorites'?'favoriteColumns':'dashboardColumns';
+    if(![2,3,4].includes(columns)) return;
+    const next={...(deviceAppearance||displayPreferences(gatewaySettings)),[key]:columns};
+    if(!writePreference(appearanceKey,next)) { gatewayFeedback('Indeling niet opgeslagen op dit toestel',true); return; }
+    deviceAppearance=next; settings={...settings,[key]:columns}; setAppearance(settings);
+    gatewayFeedback(`${columns} naast elkaar opgeslagen op dit toestel`);
+    cardDialog.close(); return;
+  }
   if(b.dataset.favoriteMove) {
     const entries=favoriteEntries(lastNodes), ids=favoriteOrder.filter(id=>entries.has(id));
     const id=b.dataset.favoriteMove, index=ids.indexOf(id), target=ids[index+Number(b.dataset.direction)];

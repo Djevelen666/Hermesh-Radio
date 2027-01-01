@@ -748,12 +748,24 @@ body>header{gap:16px;align-items:flex-start}
 .favorite-row.press-active .io-row{outline:2px solid var(--hm-accent);outline-offset:-2px}
 .favorite-row.dragging{opacity:.58;cursor:grabbing}
 .favorite-row.dragging .io-row{border-style:dashed;border-color:var(--hm-accent)}
-.card-options-dialog{color:inherit;background:var(--hm-card, #203544);border:1px solid var(--hm-border);
-  border-radius:var(--hm-inner-radius,12px);padding:18px;width:min(380px,calc(100% - 28px));
-  max-height:80vh;overflow:auto;box-shadow:0 12px 50px #0006}
+.card-options-dialog{color:inherit;background:var(--hm-panel,#192936);border:1px solid var(--hm-border);
+  border-radius:var(--hm-radius,12px);padding:18px;width:min(420px,calc(100% - 28px));
+  max-height:min(85dvh,720px);overflow:auto;box-shadow:0 12px 50px #0006}
 .card-options-dialog::backdrop{background:#0007}
 .card-options-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.card-options-head>div{display:grid;gap:2px;min-width:0}
+.card-options-head>div strong{font-size:1.15rem;overflow-wrap:anywhere}
 .card-options-head button{min-width:40px;min-height:40px}
+.card-option-group{display:grid;gap:9px;margin-top:16px;padding:14px;border:1px solid var(--hm-border);border-radius:var(--hm-inner-radius);background:var(--hm-card)}
+.card-option-group>strong{font-size:.92rem}
+.card-option-group>small{font-size:.78rem;line-height:1.35;color:var(--hm-muted)}
+.card-option-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.card-width-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card-option-choices button{min-width:0;min-height:44px;padding:7px;border:1px solid var(--hm-border);background:var(--hm-subtle);color:inherit;border-radius:var(--hm-inner-radius)}
+.card-option-choices button[aria-pressed=true]{border-color:var(--hm-accent);background:var(--hm-button);color:#fff;font-weight:700;box-shadow:inset 0 0 0 1px var(--hm-accent)}
+.card-order-details{margin-top:16px;border-top:1px solid var(--hm-border);padding-top:12px}
+.card-order-details summary{cursor:pointer;font-weight:650;min-height:36px}
+.card-order-details p{margin:4px 0 12px;font-size:.82rem}
 .card-options-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .card-options-actions button{min-height:44px}
 .card-favorite-order:not(:empty){margin-top:12px}

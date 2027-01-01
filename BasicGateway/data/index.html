@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.49">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.50">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.49&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.50&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -190,10 +190,6 @@
               <label><span>Rolluiken op dashboard</span><input id="setting-show-shutters" type="checkbox" checked></label>
               <label><span>Camera op dashboard</span><input id="setting-show-camera" type="checkbox" checked></label>
             </div>
-            <div class="appearance-fields">
-              <label>Compacte dashboardkaarten naast elkaar <select id="setting-dashboard-columns"><option value="2">2 kaarten</option><option value="3">3 kaarten</option><option value="4">4 kaarten</option></select></label>
-              <label>Favorieten naast elkaar <select id="setting-favorite-columns"><option value="2">2 favorieten</option><option value="3">3 favorieten</option><option value="4">4 favorieten</option></select></label>
-            </div>
             <label class="transparency-setting" for="setting-transparency">
               <span>Kaarttransparantie <output id="transparency-value" for="setting-transparency">0%</output></span>
               <input id="setting-transparency" type="range" min="0" max="90" step="5" value="0">
@@ -353,6 +349,6 @@
       <button type="button" id="number-game-start">Opnieuw spelen</button>
     </section>
   </dialog>
-  <script src="/app.js?v=0.1.49"></script>
+  <script src="/app.js?v=0.1.50"></script>
 </body>
 </html>

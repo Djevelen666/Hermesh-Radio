@@ -1,5 +1,17 @@
 # Hermesh Android
 
+Versie 0.1.29 bevat een eerste Android Auto-prototype voor thermostaten. Het
+autoscherm toont per thermostaat de huidige en ingestelde temperatuur. Tik op
+een thermostaat om het doel met stappen van 0,5 °C te wijzigen. Het gebruikt
+de bestaande aanmelding en certificaatcontrole van de telefoonapp. Als de
+sessie is verlopen, meld je eerst op de telefoon opnieuw aan.
+
+De APK bouwt met de Android for Cars App Library. De Android Auto-service en
+IoT-categorie zijn in het APK-manifest gecontroleerd. De weergave en bediening
+op een echte Android Auto-host zijn nog niet getest. Testen kan eerst met de
+Desktop Head Unit; voor gebruik in een echte auto vereist Google installatie
+via een vertrouwde appwinkel of een interne Play-testdistributie.
+
 Versie 0.1.28 laat per kaartenwidget kiezen tussen 2, 3 of 4 kaarten naast
 elkaar. Je kiest dit bij het toevoegen of bewerken van de widget. Smalle
 widgets tonen bij 3 of 4 kolommen compactere tekst; vergroot de widget op het

@@ -1,4 +1,4 @@
-param([string]$OutputName='Hermesh_0.1.28_app_update.apk')
+param([string]$OutputName='Hermesh_0.1.29_android_auto_prototype.apk')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $tools=Join-Path $root 'android-build-tools'

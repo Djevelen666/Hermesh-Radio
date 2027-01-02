@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.52';
+const WEB_UI_VERSION = '0.1.53';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -761,11 +761,33 @@ cameraImage.addEventListener('error',()=>{cameraImage.hidden=true;$('camera-plac
 async function loadCameraConfig() {
   const state=await request('/api/camera/config',undefined,7000);
   $('camera-config-name').value=state.name||'';
+  $('camera-config-type').value=state.type==='jpeg'?'jpeg':'reolink';
   $('camera-config-ip').value=state.ip||'';
+  $('camera-config-url').value=state.url||'';
   $('camera-config-user').value=state.user||'';
   $('camera-config-password').value='';
   $('camera-config-remove').hidden=!state.configured;
+  updateCameraFields();
 }
+function updateCameraFields() {
+  const generic=$('camera-config-type').value==='jpeg';
+  $('camera-config-ip').closest('label').hidden=generic;
+  $('camera-config-url').closest('label').hidden=!generic;
+  $('camera-config-ip').required=!generic;
+  $('camera-config-url').required=generic;
+  $('camera-config-ip').disabled=generic;
+  $('camera-config-url').disabled=!generic;
+  $('camera-config-user').required=!generic;
+  $('camera-config-password').placeholder=generic?'Optioneel; leeg laat bestaand behouden':'Leeg laten om te behouden';
+  $('camera-config-help').textContent=generic?
+    'Gebruik een lokaal HTTP-adres voor één JPEG-beeld tot 160 kB, bijvoorbeeld http://192.168.1.50:8080/shot.jpg. Geen RTSP of MJPEG.':
+    'Reolink: vul de lokale cameragegevens in.';
+}
+$('camera-config-type').addEventListener('change',()=>{
+  $('camera-config-user').value='';
+  $('camera-config-password').value='';
+  updateCameraFields();
+});
 $('camera-settings-open').addEventListener('click',async()=>{
   const dialog=$('camera-settings-dialog');
   $('camera-config-status').textContent='';
@@ -781,7 +803,8 @@ $('camera-config-form').addEventListener('submit',async event=>{
   const status=$('camera-config-status');status.textContent='Opslaan…';
   try {
     await request('/api/camera/config',{
-      name:$('camera-config-name').value.trim(),ip:$('camera-config-ip').value.trim(),
+      type:$('camera-config-type').value,name:$('camera-config-name').value.trim(),
+      ip:$('camera-config-ip').value.trim(),url:$('camera-config-url').value.trim(),
       user:$('camera-config-user').value.trim(),password:$('camera-config-password').value
     },9000);
     $('camera-config-password').value='';
@@ -1633,6 +1656,7 @@ const releaseNotes={
     '0.1.33':['Klimaatgeschiedenis gebruikt een begrensde hoeveelheid geheugen, zodat langere periodes betrouwbaar laden.'],
     '0.1.32':['Namen van gevonden I²C-sensoren worden per node op de gateway bewaard en via de node-API beschikbaar gemaakt.'],
     '0.1.31':['Een io-rolluik blijft bedienbaar wanneer Somfy het ten onrechte tijdelijk als offline meldt; de Connexoon beslist of de opdracht uitvoerbaar is.'],
+    '0.1.39':['De camera kan naast Reolink ook een lokale HTTP JPEG-snapshot ophalen, bijvoorbeeld van een telefoon met IP Webcam.'],
     '0.1.30':['Grote TLS-buffers worden in PSRAM geplaatst, zodat app- en Connexoon-verbindingen elkaar minder snel blokkeren.'],
     '0.1.29':['HTTPS-sessies geven eerder geheugen vrij voor Connexoon-opdrachten.','Na een schakelopdracht wordt de rolluikstatus later opgehaald; een tijdelijke uitleesfout krijgt sneller een nieuwe poging.'],
     '0.1.28':['Een tijdelijke HTTPS-verbindingsfout met de Connexoon krijgt één veilige retry.','Seriële diagnostiek toont of Somfy een rolluikopdracht heeft geaccepteerd.'],
@@ -1655,6 +1679,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.53':['Camerainstellingen bieden een keuze tussen Reolink en overige IP-camera’s met een JPEG-beeld URL.'],
     '0.1.52':['Radio Rally: ontwijk verkeer op drie rijstroken, stuur met aanraking of pijltjestoetsen en verbeter je lokale record.'],
     '0.1.51':['Handmatige firmware- en webuploads zijn samengebracht onder Geavanceerd herstel.','De uploadknoppen hebben dezelfde Hermesh-opmaak.'],
     '0.1.50':['De indeling met 2, 3 of 4 kaarten staat nu in het ⋯-menu van de betreffende dashboardkaart.','Het kaartmenu toont de actieve keuzes duidelijker en groepeert de volgordeknoppen.'],

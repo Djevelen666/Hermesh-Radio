@@ -4,12 +4,13 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-// One local Reolink camera. JPEG snapshots are fetched by a background task;
+// One local Reolink or HTTP JPEG camera. Snapshots are fetched by a background task;
 // the radio/web loop only serves a bounded cached thumbnail.
 class HMCamera {
 public:
   bool begin(fs::FS& filesystem);
-  bool configure(const String& name,const String& ip,const String& user,const String& password,String& error);
+  bool configure(const String& type,const String& name,const String& ip,const String& url,
+                 const String& user,const String& password,String& error);
   bool remove(String& error);
   String statusJson();
   String configJson();
@@ -17,7 +18,7 @@ public:
   bool lockSnapshot(const uint8_t*& bytes,size_t& size);
   void unlockSnapshot();
 private:
-  struct Config { String name,ip,user,password; };
+  struct Config { String type="reolink",name,ip,url,user,password; };
   static void taskEntry(void* context);
   void run();
   bool saveConfig(const Config& next);

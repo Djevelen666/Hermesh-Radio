@@ -58,14 +58,17 @@
       </section>
     </div>
     <dialog id="camera-settings-dialog" class="card-options-dialog shutters-settings-dialog" aria-labelledby="camera-settings-title">
-      <div class="shutters-dialog-head"><h2 id="camera-settings-title">Reolink-camera</h2><button type="button" id="camera-settings-close" aria-label="Sluiten">×</button></div>
-      <form id="camera-config-form" class="shutters-config-form" autocomplete="off">
+      <div class="shutters-dialog-head"><h2 id="camera-settings-title">Camera instellen</h2><button type="button" id="camera-settings-close" aria-label="Sluiten">×</button></div>
+      <form id="camera-config-form" class="shutters-config-form camera-config-form" autocomplete="off">
         <label>Naam<input id="camera-config-name" maxlength="40" placeholder="Buitencamera" required></label>
-        <label>Lokaal IP-adres<input id="camera-config-ip" inputmode="decimal" placeholder="192.168.1.50" required></label>
+        <label>Type<select id="camera-config-type"><option value="reolink">Reolink</option><option value="jpeg">Overige IP-camera (JPEG)</option></select></label>
+        <label class="camera-ip-field">Lokaal IP-adres<input id="camera-config-ip" inputmode="decimal" placeholder="192.168.1.50" required></label>
+        <label class="camera-url-field" hidden>JPEG-beeld URL<input id="camera-config-url" type="url" inputmode="url" maxlength="200" placeholder="http://192.168.1.50:8080/shot.jpg"></label>
         <label>Gebruiker<input id="camera-config-user" maxlength="40" autocomplete="off" required></label>
         <label>Wachtwoord<input id="camera-config-password" type="password" maxlength="128" autocomplete="new-password" placeholder="Leeg laten om te behouden"></label>
         <button type="submit">Camera opslaan</button>
       </form>
+      <small id="camera-config-help">Reolink: vul de lokale cameragegevens in.</small>
       <button type="button" id="camera-config-remove" class="danger">Camera verwijderen</button>
       <small id="camera-config-status" role="status"></small>
     </dialog>

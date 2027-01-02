@@ -108,7 +108,8 @@ bool HMWeb::begin(HMGateway& gateway, fs::FS& filesystem, bool radioReady, HMUpd
     if(!_access.permitted(_server,true)){_server.send(403,"application/json","{\"error\":\"Beheerderstoegang vereist\"}");return;}
     if(!_cameraReady){_server.send(503,"application/json","{\"error\":\"Camera niet beschikbaar\"}");return;}
     String error;
-    if(!_camera.configure(_server.arg("name"),_server.arg("ip"),_server.arg("user"),_server.arg("password"),error)) {
+    if(!_camera.configure(_server.arg("type"),_server.arg("name"),_server.arg("ip"),
+                          _server.arg("url"),_server.arg("user"),_server.arg("password"),error)) {
       _server.send(400,"application/json",String("{\"error\":\"")+jsonSafe(error)+"\"}");return;
     }
     log("Camera-instellingen bijgewerkt");

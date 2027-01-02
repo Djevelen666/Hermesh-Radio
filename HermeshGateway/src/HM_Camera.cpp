@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <ctype.h>
 
 namespace {
@@ -68,7 +69,7 @@ bool HMCamera::begin(fs::FS& filesystem) {
       saved.password=document["password"].as<String>();
       const bool reolink=saved.type=="reolink";
       if(safeText(saved.name,40) &&
-         (reolink?privateIp(saved.ip):saved.type=="jpeg" && localSnapshotUrl(saved.url)) &&
+         (reolink?privateIp(saved.ip):(saved.type=="jpeg" || saved.type=="mjpeg") && localSnapshotUrl(saved.url)) &&
          (saved.user.isEmpty() || safeText(saved.user,40)) &&
          (saved.password.isEmpty() || safeText(saved.password,128)) &&
          (!reolink || (!saved.user.isEmpty() && !saved.password.isEmpty()))) _config=saved;
@@ -109,7 +110,7 @@ bool HMCamera::configure(const String& type,const String& name,const String& ip,
   next.name.trim();next.ip.trim();next.url.trim();next.user.trim();
   const bool reolink=next.type=="reolink";
   if(!safeText(next.name,40) ||
-     (reolink?!privateIp(next.ip):next.type!="jpeg" || !localSnapshotUrl(next.url)) ||
+     (reolink?!privateIp(next.ip):(next.type!="jpeg" && next.type!="mjpeg") || !localSnapshotUrl(next.url)) ||
      (!next.user.isEmpty() && !safeText(next.user,40))) {
     error=reolink?"Naam, lokaal IP-adres of gebruiker ongeldig":
                   "Gebruik een lokale HTTP-URL naar een JPEG-beeld";
@@ -127,6 +128,7 @@ bool HMCamera::configure(const String& type,const String& name,const String& ip,
   if(!saveConfig(next)) {error="Camerainstellingen niet opgeslagen";return false;}
   xSemaphoreTake(_lock,portMAX_DELAY);
   _config=next;_token="";_tokenUntil=0;_error="";_lastFrame=0;_refresh=true;
+  _streamKey="";_streamKeyUntil=0;_streamRevision++;
   if(_image) {heap_caps_free(_image);_image=nullptr;_imageSize=0;}
   xSemaphoreGive(_lock);
   return true;
@@ -137,6 +139,7 @@ bool HMCamera::remove(String& error) {
   _fs->remove("/hm_camera.bak");
   xSemaphoreTake(_lock,portMAX_DELAY);
   _config=Config();_token="";_tokenUntil=0;_viewUntil=0;_error="";_loading=false;
+  _streamKey="";_streamKeyUntil=0;_streamRevision++;
   if(_image) {heap_caps_free(_image);_image=nullptr;_imageSize=0;}
   _lastFrame=0;
   xSemaphoreGive(_lock);
@@ -146,7 +149,7 @@ bool HMCamera::remove(String& error) {
 String HMCamera::configJson() {
   xSemaphoreTake(_lock,portMAX_DELAY);
   JsonDocument document;
-  document["configured"]=_config.type=="jpeg"?!_config.url.isEmpty():!_config.password.isEmpty();
+  document["configured"]=_config.type=="reolink"?!_config.password.isEmpty():!_config.url.isEmpty();
   document["type"]=_config.type;
   document["name"]=_config.name;document["ip"]=_config.ip;
   document["url"]=_config.url;
@@ -159,10 +162,12 @@ String HMCamera::configJson() {
 String HMCamera::statusJson() {
   xSemaphoreTake(_lock,portMAX_DELAY);
   JsonDocument document;
-  document["configured"]=_config.type=="jpeg"?!_config.url.isEmpty():!_config.password.isEmpty();
+  document["configured"]=_config.type=="reolink"?!_config.password.isEmpty():!_config.url.isEmpty();
   document["type"]=_config.type;
   document["name"]=_config.name;
-  document["ready"]=_imageSize>0 && (uint32_t)(millis()-_lastFrame)<30000UL;
+  document["ready"]=_config.type=="mjpeg"?!_config.url.isEmpty():
+                    _imageSize>0 && (uint32_t)(millis()-_lastFrame)<30000UL;
+  if(_config.type=="mjpeg") document["streamKey"]=_streamKey;
   document["loading"]=_loading;
   document["error"]=_error;
   document["frameAgeMs"]=_lastFrame?(uint32_t)(millis()-_lastFrame):0;
@@ -174,8 +179,34 @@ String HMCamera::statusJson() {
 void HMCamera::view() {
   xSemaphoreTake(_lock,portMAX_DELAY);
   _viewUntil=millis()+15000UL;
-  if(!_lastFrame || (uint32_t)(millis()-_lastFrame)>=FRAME_MS) _refresh=true;
+  if(_config.type=="mjpeg" && !_config.url.isEmpty() &&
+     (_streamKey.isEmpty() || (int32_t)(millis()-_streamKeyUntil)>=0)) {
+    uint8_t bytes[16];esp_fill_random(bytes,sizeof(bytes));
+    const char hex[]="0123456789abcdef";
+    char key[33];
+    for(size_t i=0;i<sizeof(bytes);++i){key[2*i]=hex[bytes[i]>>4];key[2*i+1]=hex[bytes[i]&15];}
+    key[32]=0;_streamKey=key;_streamKeyUntil=millis()+30000UL;
+  } else if(_config.type!="mjpeg" && (!_lastFrame || (uint32_t)(millis()-_lastFrame)>=FRAME_MS)) _refresh=true;
   xSemaphoreGive(_lock);
+}
+
+bool HMCamera::consumeStreamKey(const String& key,StreamTarget& target) {
+  xSemaphoreTake(_lock,portMAX_DELAY);
+  const bool valid=key.length()==32 && key==_streamKey && _config.type=="mjpeg" &&
+                   (int32_t)(_streamKeyUntil-millis())>0 && !_config.url.isEmpty();
+  if(valid) {
+    target.url=_config.url;target.user=_config.user;target.password=_config.password;
+    target.revision=_streamRevision;_streamKey="";_streamKeyUntil=0;
+  }
+  xSemaphoreGive(_lock);
+  return valid;
+}
+
+bool HMCamera::streamAllowed(uint32_t revision) {
+  xSemaphoreTake(_lock,portMAX_DELAY);
+  const bool allowed=revision==_streamRevision && _config.type=="mjpeg" && !_config.url.isEmpty();
+  xSemaphoreGive(_lock);
+  return allowed;
 }
 
 bool HMCamera::lockSnapshot(const uint8_t*& bytes,size_t& size) {
@@ -266,7 +297,8 @@ void HMCamera::run() {
   for(;;) {
     xSemaphoreTake(_lock,portMAX_DELAY);
     const uint32_t now=millis();
-    bool due=(_config.type=="jpeg"?!_config.url.isEmpty():!_config.password.isEmpty()) &&
+    bool due=(_config.type=="jpeg"?!_config.url.isEmpty():
+              _config.type=="reolink" && !_config.password.isEmpty()) &&
              (int32_t)(_viewUntil-now)>0 &&
              (_refresh || !_lastAttempt || (uint32_t)(now-_lastAttempt)>=FRAME_MS);
     Config config=_config;

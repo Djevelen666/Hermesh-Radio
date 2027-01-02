@@ -1,2 +1,3 @@
 #pragma once
-bool startHermeshTls();
+class HMWeb;
+bool startHermeshTls(HMWeb& web);

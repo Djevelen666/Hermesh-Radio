@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.53';
+const WEB_UI_VERSION = '0.1.54';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -86,7 +86,7 @@ function watchCommands(nodes) {
 let inlineSelectId=0;
 let isAdmin=false, latestSystemInfo=null, latestUpdateStatus=null;
 let shuttersConfigLoaded=false, shuttersLoading=false, shuttersData=null;
-let cameraStarted=false,cameraLoading=false;
+let cameraStarted=false,cameraLoading=false,cameraLive=false,cameraStreamTimer=0;
 const shutterFavoriteKey='hermeshShutterFavoritesV1';
 const shutterOrderKey='hermeshShutterOrderV1';
 const shutterWidthsKey='hermeshShutterWidthsV1';
@@ -749,19 +749,41 @@ async function loadCamera() {
     const state=await request('/api/camera/view',{},6000);
     $('camera-name').textContent=state.name||'Camera';
     $('camera-connection').textContent=!state.configured?'Nog geen camera gekoppeld':
+      state.type==='mjpeg'?(cameraLive?'Livebeeld':'Videostream verbinden…'):
       state.error?state.error:state.loading?'Camerabeeld ophalen…':state.ready?'Camera bereikbaar':'Wachten op camerabeeld…';
-    if(state.ready) $('camera-image').src='/api/camera/snapshot?ts='+Date.now();
-    else if(!state.configured) {$('camera-image').hidden=true;$('camera-placeholder').hidden=false;}
+    if(state.type==='mjpeg' && state.configured) {
+      if(!cameraLive && state.streamKey) {
+        cameraLive=true;
+        cameraImage.hidden=false;$('camera-placeholder').hidden=true;
+        cameraImage.src='/api/camera/live?key='+encodeURIComponent(state.streamKey);
+        cameraStreamTimer=setTimeout(()=>{stopCameraStream();loadCamera();},55000);
+      }
+    } else {
+      stopCameraStream();
+      if(state.ready) cameraImage.src='/api/camera/snapshot?ts='+Date.now();
+      else if(!state.configured) {cameraImage.hidden=true;$('camera-placeholder').hidden=false;}
+    }
   } catch(error) {$('camera-connection').textContent='Camera tijdelijk niet bereikbaar';}
   finally {cameraLoading=false;}
 }
 const cameraImage=$('camera-image');
+function stopCameraStream() {
+  if(!cameraLive) return;
+  cameraLive=false;clearTimeout(cameraStreamTimer);cameraStreamTimer=0;
+  cameraImage.removeAttribute('src');cameraImage.hidden=true;$('camera-placeholder').hidden=false;
+}
 cameraImage.addEventListener('load',()=>{cameraImage.hidden=false;$('camera-placeholder').hidden=true;});
-cameraImage.addEventListener('error',()=>{cameraImage.hidden=true;$('camera-placeholder').hidden=false;});
+cameraImage.addEventListener('error',()=>{
+  if(cameraLive) {
+    stopCameraStream();
+    $('camera-connection').textContent='Videostream onderbroken; opnieuw verbinden…';
+    setTimeout(()=>{if(location.hash==='#camera' && !document.hidden)loadCamera();},1800);
+  } else {cameraImage.hidden=true;$('camera-placeholder').hidden=false;}
+});
 async function loadCameraConfig() {
   const state=await request('/api/camera/config',undefined,7000);
   $('camera-config-name').value=state.name||'';
-  $('camera-config-type').value=state.type==='jpeg'?'jpeg':'reolink';
+  $('camera-config-type').value=['jpeg','mjpeg'].includes(state.type)?state.type:'reolink';
   $('camera-config-ip').value=state.ip||'';
   $('camera-config-url').value=state.url||'';
   $('camera-config-user').value=state.user||'';
@@ -770,7 +792,7 @@ async function loadCameraConfig() {
   updateCameraFields();
 }
 function updateCameraFields() {
-  const generic=$('camera-config-type').value==='jpeg';
+  const type=$('camera-config-type').value,generic=type!=='reolink';
   $('camera-config-ip').closest('label').hidden=generic;
   $('camera-config-url').closest('label').hidden=!generic;
   $('camera-config-ip').required=!generic;
@@ -779,8 +801,9 @@ function updateCameraFields() {
   $('camera-config-url').disabled=!generic;
   $('camera-config-user').required=!generic;
   $('camera-config-password').placeholder=generic?'Optioneel; leeg laat bestaand behouden':'Leeg laten om te behouden';
-  $('camera-config-help').textContent=generic?
-    'Gebruik een lokaal HTTP-adres voor één JPEG-beeld tot 160 kB, bijvoorbeeld http://192.168.1.50:8080/shot.jpg. Geen RTSP of MJPEG.':
+  $('camera-config-help').textContent=type==='mjpeg'?
+    'Gebruik een lokale HTTP-MJPEG-videostream, bijvoorbeeld http://192.168.1.50:8080/video. Het beeld loopt door zolang deze pagina open is.':generic?
+    'Gebruik een lokaal HTTP-adres voor één JPEG-beeld tot 160 kB, bijvoorbeeld http://192.168.1.50:8080/shot.jpg.':
     'Reolink: vul de lokale cameragegevens in.';
 }
 $('camera-config-type').addEventListener('change',()=>{
@@ -809,7 +832,7 @@ $('camera-config-form').addEventListener('submit',async event=>{
     },9000);
     $('camera-config-password').value='';
     status.textContent='Camera opgeslagen';
-    await loadCameraConfig();loadCamera();
+    stopCameraStream();await loadCameraConfig();loadCamera();
   } catch(error) {status.textContent='Opslaan mislukt · '+error.message;}
 });
 $('camera-config-remove').addEventListener('click',async()=>{
@@ -817,6 +840,7 @@ $('camera-config-remove').addEventListener('click',async()=>{
   const status=$('camera-config-status');status.textContent='Verwijderen…';
   try {
     await request('/api/camera/remove',{},9000);
+    stopCameraStream();
     await loadCameraConfig();
     $('camera-image').hidden=true;$('camera-placeholder').hidden=false;
     status.textContent='Camera verwijderd';loadCamera();
@@ -863,6 +887,7 @@ function route() {
   }
   if(shuttersPage) { loadShutters(); if(isAdmin) loadShuttersConfig(); }
   if(cameraPage && cameraStarted) loadCamera();
+  else if(!cameraPage) stopCameraStream();
   if(systemPage) { refresh(); loadDailyReport(); }
   if(versionsPage || updatesPage) refresh();
 }
@@ -1648,6 +1673,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.40':['Lokale MJPEG-camera’s kunnen via HTTPS als live video worden doorgegeven zonder de radio- en webverwerking te blokkeren.'],
     '0.1.38':['Radio Rally is als lokaal racespel toegevoegd aan het verborgen spelmenu van de webinterface en app.'],
     '0.1.37':['Handmatige firmware- en webuploads staan onder Geavanceerd herstel. De webuploadpagina gebruikt de Hermesh-opmaak.'],
     '0.1.36':['De nieuwe webinterface plaatst de 2/3/4-indelingskeuze in het menu van de dashboardkaarten.'],
@@ -1679,6 +1705,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.54':['Camera-instellingen hebben een live MJPEG-optie; de videostream stopt zodra de camerapagina wordt verlaten.'],
     '0.1.53':['Camerainstellingen bieden een keuze tussen Reolink en overige IP-camera’s met een JPEG-beeld URL.'],
     '0.1.52':['Radio Rally: ontwijk verkeer op drie rijstroken, stuur met aanraking of pijltjestoetsen en verbeter je lokale record.'],
     '0.1.51':['Handmatige firmware- en webuploads zijn samengebracht onder Geavanceerd herstel.','De uploadknoppen hebben dezelfde Hermesh-opmaak.'],
@@ -2822,6 +2849,8 @@ pairCancelButton.addEventListener('click',async()=>{
   }
 });
 document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) stopCameraStream();
+  else if(location.hash==='#camera' && cameraStarted) loadCamera();
   if(!document.hidden && location.hash==='#nodes') {
     if(pairSearch.endAt) renderPairSearchState();
     refresh();

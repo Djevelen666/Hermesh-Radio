@@ -54,14 +54,14 @@
           <button type="button" id="camera-settings-open" class="shutters-settings-open" aria-label="Camerainstellingen" title="Camerainstellingen" hidden>⋮</button>
         </div>
         <div class="camera-frame"><img id="camera-image" alt="Actueel camerabeeld" hidden><span id="camera-placeholder">Nog geen camerabeeld</span></div>
-        <small>Het beeld ververst alleen zolang deze pagina open is.</small>
+        <small>Live video speelt alleen zolang deze pagina open is.</small>
       </section>
     </div>
     <dialog id="camera-settings-dialog" class="card-options-dialog shutters-settings-dialog" aria-labelledby="camera-settings-title">
       <div class="shutters-dialog-head"><h2 id="camera-settings-title">Camera instellen</h2><button type="button" id="camera-settings-close" aria-label="Sluiten">×</button></div>
       <form id="camera-config-form" class="shutters-config-form camera-config-form" autocomplete="off">
         <label>Naam<input id="camera-config-name" maxlength="40" placeholder="Buitencamera" required></label>
-        <label>Type<select id="camera-config-type"><option value="reolink">Reolink</option><option value="jpeg">Overige IP-camera (JPEG)</option></select></label>
+        <label>Type<select id="camera-config-type"><option value="reolink">Reolink</option><option value="mjpeg">Live video (MJPEG)</option><option value="jpeg">Overige IP-camera (JPEG)</option></select></label>
         <label class="camera-ip-field">Lokaal IP-adres<input id="camera-config-ip" inputmode="decimal" placeholder="192.168.1.50" required></label>
         <label class="camera-url-field" hidden>JPEG-beeld URL<input id="camera-config-url" type="url" inputmode="url" maxlength="200" placeholder="http://192.168.1.50:8080/shot.jpg"></label>
         <label>Gebruiker<input id="camera-config-user" maxlength="40" autocomplete="off" required></label>

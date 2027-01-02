@@ -4,10 +4,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-// One local Reolink or HTTP JPEG camera. Snapshots are fetched by a background task;
-// the radio/web loop only serves a bounded cached thumbnail.
+// One local camera. Still images are cached by a background task; MJPEG is
+// relayed by a separate TLS worker so the radio/web loop stays responsive.
 class HMCamera {
 public:
+  struct StreamTarget { String url,user,password;uint32_t revision=0; };
   bool begin(fs::FS& filesystem);
   bool configure(const String& type,const String& name,const String& ip,const String& url,
                  const String& user,const String& password,String& error);
@@ -15,6 +16,8 @@ public:
   String statusJson();
   String configJson();
   void view();
+  bool consumeStreamKey(const String& key,StreamTarget& target);
+  bool streamAllowed(uint32_t revision);
   bool lockSnapshot(const uint8_t*& bytes,size_t& size);
   void unlockSnapshot();
 private:
@@ -28,6 +31,8 @@ private:
   SemaphoreHandle_t _lock=nullptr;
   Config _config;
   String _token,_error;
+  String _streamKey;
+  uint32_t _streamKeyUntil=0,_streamRevision=0;
   uint32_t _tokenUntil=0,_viewUntil=0,_lastAttempt=0,_lastFrame=0;
   uint8_t* _image=nullptr;
   size_t _imageSize=0;

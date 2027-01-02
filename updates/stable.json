@@ -1,1 +1,1 @@
-{"schema":1,"hardware":"esp32s3-16mb","gatewayVersion":"0.1.37","firmwareUrl":"https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/firmware/Hermesh-Gateway-v0.1.37.bin","firmwareSize":2080720,"firmwareSha256":"6bde3376164e8635539690b00f17210d91c3d96f6a703874a1fc3f9e6a73adcd"}
+{"schema":1,"hardware":"esp32s3-16mb","gatewayVersion":"0.1.38","firmwareUrl":"https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/firmware/Hermesh-Gateway-v0.1.38.bin","firmwareSize":2087712,"firmwareSha256":"c04d02dd9c0a2973b16a12cc5f8489b0ef6d597f7eedf1d5ace9cc8ca835c0c4"}

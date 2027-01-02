@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172633">
   <title>Hermesh Gateway</title>
-  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.51">
+  <link id="hermesh-style" rel="stylesheet" href="/style.css?v=0.1.52">
   <script>
     (() => {
       const style = document.getElementById('hermesh-style');
       let attempts = 0;
       style.addEventListener('error', () => {
         if (++attempts > 3) return;
-        setTimeout(() => { style.href = '/style.css?v=0.1.51&retry=' + attempts; }, attempts * 500);
+        setTimeout(() => { style.href = '/style.css?v=0.1.52&retry=' + attempts; }, attempts * 500);
       });
     })();
   </script>
@@ -340,6 +340,7 @@
     <div class="signal-game-choices" role="group" aria-label="Kies een spel">
       <button type="button" id="signal-game-choice" aria-pressed="true">Signaaljacht</button>
       <button type="button" id="number-game-choice" aria-pressed="false">Cijferjacht</button>
+      <button type="button" id="race-game-choice" aria-pressed="false">Radio Rally</button>
     </div>
     <section id="signal-game-mode" class="signal-game-mode" aria-label="Signaaljacht">
       <p>Raak het oplichtende signaal zo vaak mogelijk aan in 20 seconden.</p>
@@ -354,7 +355,18 @@
       <p id="number-game-result" role="status" aria-live="polite"></p>
       <button type="button" id="number-game-start">Opnieuw spelen</button>
     </section>
+    <section id="race-game-mode" class="signal-game-mode" aria-label="Radio Rally" hidden>
+      <p>Wissel van baan en ontwijk het verkeer. Hoe ver kom je?</p>
+      <div class="signal-game-stats"><span>Afstand <strong id="race-game-distance">0</strong> m</span><span>Record <strong id="race-game-best">0</strong> m</span></div>
+      <div id="race-game-track" class="race-game-track" role="img" aria-label="Racebaan met drie rijstroken">
+        <div id="race-game-player" class="race-game-car race-game-player" aria-hidden="true"></div>
+      </div>
+      <div class="race-game-controls"><button type="button" id="race-game-left" aria-label="Stuur naar links">◀ Links</button>
+        <button type="button" id="race-game-right" aria-label="Stuur naar rechts">Rechts ▶</button></div>
+      <p id="race-game-result" role="status" aria-live="polite">Tik links of rechts, veeg over de baan of gebruik de pijltjestoetsen.</p>
+      <button type="button" id="race-game-start">Opnieuw rijden</button>
+    </section>
   </dialog>
-  <script src="/app.js?v=0.1.51"></script>
+  <script src="/app.js?v=0.1.52"></script>
 </body>
 </html>

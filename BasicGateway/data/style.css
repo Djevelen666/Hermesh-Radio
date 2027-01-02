@@ -300,8 +300,8 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 .signal-game::backdrop{background:#000b}
 .signal-game-head,.signal-game-stats{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .signal-game-head h2{margin:0}
-.signal-game-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
-.signal-game-choices button{min-width:0;min-height:44px}
+.signal-game-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:16px}
+.signal-game-choices button{min-width:0;min-height:44px;padding:6px 3px;font-size:clamp(.72rem,2.7vw,.88rem)}
 .signal-game-choices button[aria-pressed=true]{border-color:var(--hm-accent);color:var(--hm-accent);font-weight:700}
 .signal-game-mode[hidden]{display:none}
 .signal-game-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
@@ -311,6 +311,19 @@ main,.panel,.node-card,.node-details,.live,.config,.config-list,.mode-list{min-w
 .number-game-grid button{aspect-ratio:1;min-width:0;border:1px solid var(--hm-border);border-radius:16%;font-size:clamp(1rem,6vw,1.5rem);font-weight:700;touch-action:manipulation}
 .number-game-grid button.found{opacity:.35}
 #number-game-result{min-height:1.5em;margin:8px 0;color:var(--hm-accent)}
+.race-game-track{position:relative;height:260px;max-height:34dvh;min-height:190px;margin:12px 0 10px;overflow:hidden;touch-action:none;border:2px solid var(--hm-border);border-radius:var(--hm-inner-radius);background:var(--hm-input)}
+.race-game-track::before,.race-game-track::after{content:"";position:absolute;top:0;bottom:0;width:2px;background:repeating-linear-gradient(to bottom,color-mix(in srgb,var(--hm-muted) 65%,transparent) 0 14px,transparent 14px 31px);opacity:.7}
+.race-game-track::before{left:33.333%}.race-game-track::after{left:66.666%}
+.race-game-track.running::before,.race-game-track.running::after{animation:race-road .48s linear infinite}
+@keyframes race-road{to{background-position-y:31px}}
+.race-game-car{position:absolute;z-index:1;width:42px;height:52px;left:50%;border:2px solid #fff8;border-radius:11px 11px 8px 8px;background:#d96b63;box-shadow:0 3px 8px #0006;transform:translateX(-50%)}
+.race-game-car::before{content:"";position:absolute;top:7px;left:7px;right:7px;height:18px;border-radius:6px 6px 3px 3px;background:#102633b8}
+.race-game-car::after{content:"";position:absolute;bottom:5px;left:5px;width:6px;height:5px;border-radius:2px;background:#ffe5a0;box-shadow:22px 0 #ffe5a0}
+.race-game-player{bottom:14px;background:var(--hm-accent);transition:left .12s ease-out}
+.race-game-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.race-game-controls button{min-height:48px}
+#race-game-result{min-height:2.5em;margin:8px 0;font-size:.82rem;line-height:1.35;color:var(--hm-muted)}
+@media(prefers-reduced-motion:reduce){.race-game-track.running::before,.race-game-track.running::after{animation:none}.race-game-player{transition:none}}
 .dashboard-nav a[hidden]{display:none}
 
 /* Dashboard en systeemnavigatie */

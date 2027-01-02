@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pins = ['A0','A1','A2','A3','D4','D7','D5','D6'];
-const WEB_UI_VERSION = '0.1.51';
+const WEB_UI_VERSION = '0.1.52';
 const APP_DOWNLOAD_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/Hermesh.apk';
 const APP_UPDATE_URL='https://raw.githubusercontent.com/Djevelen666/Hermesh-Radio/main/downloads/latest.json';
 const APP_FIRST_UPDATE_VERSION='0.1.23';
@@ -1625,6 +1625,7 @@ function formatBytes(value) {
 }
 const releaseNotes={
   gateway:{
+    '0.1.38':['Radio Rally is als lokaal racespel toegevoegd aan het verborgen spelmenu van de webinterface en app.'],
     '0.1.37':['Handmatige firmware- en webuploads staan onder Geavanceerd herstel. De webuploadpagina gebruikt de Hermesh-opmaak.'],
     '0.1.36':['De nieuwe webinterface plaatst de 2/3/4-indelingskeuze in het menu van de dashboardkaarten.'],
     '0.1.35':['De gateway levert de webinterface met nieuwe indelingskeuzes, een vlak schildpadicoon en een extra spel via de ondertekende OTA-update.'],
@@ -1654,6 +1655,7 @@ const releaseNotes={
     '0.1.11':['Automatische omschakelingen van de houtkachelstand worden lokaal bewaard voor meldingen.']
   },
   web:{
+    '0.1.52':['Radio Rally: ontwijk verkeer op drie rijstroken, stuur met aanraking of pijltjestoetsen en verbeter je lokale record.'],
     '0.1.51':['Handmatige firmware- en webuploads zijn samengebracht onder Geavanceerd herstel.','De uploadknoppen hebben dezelfde Hermesh-opmaak.'],
     '0.1.50':['De indeling met 2, 3 of 4 kaarten staat nu in het ⋯-menu van de betreffende dashboardkaart.','Het kaartmenu toont de actieve keuzes duidelijker en groepeert de volgordeknoppen.'],
     '0.1.49':['Kies 2, 3 of 4 compacte dashboardkaarten en favorieten naast elkaar.','De stille rolluikknop gebruikt een vlak pictogram in de kleur van Stop.','Het verborgen spelmenu bevat nu ook Cijferjacht.'],
@@ -3535,13 +3537,83 @@ function startNumberGame() {
     if(elapsed>=60000) {stopNumberGame();$('number-game-result').textContent='Tijd voorbij. Probeer opnieuw.';}
   },100);
 }
+const raceTrack=$('race-game-track'),racePlayer=$('race-game-player');
+let raceRunning=false,raceFrame=0,raceLast=0,raceSpawn=0,raceDistance=0,raceLane=1,raceCars=[];
+function raceBest() {return Number(readPreference('hermeshRaceBestV1'))||0;}
+function stopRaceGame() {
+  raceRunning=false;cancelAnimationFrame(raceFrame);raceFrame=0;
+  raceTrack.classList.remove('running');
+}
+function finishRaceGame() {
+  stopRaceGame();
+  const distance=Math.floor(raceDistance),best=raceBest();
+  if(distance>best) {
+    writePreference('hermeshRaceBestV1',distance);
+    $('race-game-best').textContent=String(distance);
+    $('race-game-result').textContent=`Botsing na ${distance} meter · nieuw record!`;
+  } else $('race-game-result').textContent=`Botsing na ${distance} meter. Tik op Opnieuw rijden.`;
+}
+function raceStep(now) {
+  if(!raceRunning) return;
+  const dt=raceLast?Math.min((now-raceLast)/1000,.05):0;
+  raceLast=now;
+  if(!document.hidden) {
+    const speed=150+Math.min(150,raceDistance*.22);
+    raceDistance+=dt*speed/10;
+    $('race-game-distance').textContent=String(Math.floor(raceDistance));
+    raceSpawn-=dt;
+    if(raceSpawn<=0) {
+      const lane=Math.floor(Math.random()*3),car=document.createElement('div');
+      car.className='race-game-car';car.style.left=`${(lane+.5)*100/3}%`;
+      car.style.top='-56px';car.setAttribute('aria-hidden','true');raceTrack.append(car);
+      raceCars.push({lane,y:-56,element:car});
+      raceSpawn=Math.max(.5,1.05-raceDistance/600);
+    }
+    const playerTop=raceTrack.clientHeight-66;
+    for(let i=raceCars.length-1;i>=0;i--) {
+      const car=raceCars[i];car.y+=dt*speed;car.element.style.top=`${car.y}px`;
+      if(car.lane===raceLane && car.y+48>playerTop && car.y<playerTop+48) {
+        finishRaceGame();return;
+      }
+      if(car.y>raceTrack.clientHeight) {car.element.remove();raceCars.splice(i,1);}
+    }
+  }
+  raceFrame=requestAnimationFrame(raceStep);
+}
+function startRaceGame() {
+  stopRaceGame();raceCars.forEach(car=>car.element.remove());raceCars=[];
+  raceLane=1;raceDistance=0;raceSpawn=.5;raceLast=0;
+  racePlayer.style.left='50%';
+  $('race-game-distance').textContent='0';$('race-game-best').textContent=String(raceBest());
+  $('race-game-result').textContent='Tik links of rechts, veeg over de baan of gebruik de pijltjestoetsen.';
+  raceRunning=true;raceTrack.classList.add('running');raceFrame=requestAnimationFrame(raceStep);
+}
+function steerRace(direction) {
+  if(!raceRunning) return;
+  raceLane=Math.max(0,Math.min(2,raceLane+direction));
+  racePlayer.style.left=`${(raceLane+.5)*100/3}%`;
+}
+let racePointerX=null;
+raceTrack.addEventListener('pointerdown',event=>{racePointerX=event.clientX;});
+raceTrack.addEventListener('pointerup',event=>{
+  if(racePointerX===null) return;
+  const dx=event.clientX-racePointerX;
+  const direction=Math.abs(dx)>25?Math.sign(dx):event.clientX<raceTrack.getBoundingClientRect().left+raceTrack.clientWidth/2?-1:1;
+  racePointerX=null;steerRace(direction);event.preventDefault();
+});
+raceTrack.addEventListener('pointercancel',()=>{racePointerX=null;});
+document.addEventListener('keydown',event=>{
+  if(!signalGame.open || $('race-game-mode').hidden || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();steerRace(event.key==='ArrowLeft'?-1:1);
+});
 function chooseHiddenGame(game) {
-  const number=game==='number';
-  stopSignalGame();stopNumberGame();
-  $('signal-game-mode').hidden=number;$('number-game-mode').hidden=!number;
-  $('signal-game-choice').setAttribute('aria-pressed',String(!number));
+  const number=game==='number',race=game==='race';
+  stopSignalGame();stopNumberGame();stopRaceGame();
+  $('signal-game-mode').hidden=number||race;$('number-game-mode').hidden=!number;$('race-game-mode').hidden=!race;
+  $('signal-game-choice').setAttribute('aria-pressed',String(!number&&!race));
   $('number-game-choice').setAttribute('aria-pressed',String(number));
-  if(number) startNumberGame();else startSignalGame();
+  $('race-game-choice').setAttribute('aria-pressed',String(race));
+  if(race) startRaceGame();else if(number) startNumberGame();else startSignalGame();
 }
 document.querySelector('.settings-link').addEventListener('click',event=>{
   const now=Date.now();gearTaps=now-lastGearTap<1400?gearTaps+1:1;lastGearTap=now;
@@ -3549,10 +3621,14 @@ document.querySelector('.settings-link').addEventListener('click',event=>{
 });
 $('signal-game-start').addEventListener('click',startSignalGame);
 $('number-game-start').addEventListener('click',startNumberGame);
+$('race-game-start').addEventListener('click',startRaceGame);
+$('race-game-left').addEventListener('click',()=>steerRace(-1));
+$('race-game-right').addEventListener('click',()=>steerRace(1));
 $('signal-game-choice').addEventListener('click',()=>chooseHiddenGame('signal'));
 $('number-game-choice').addEventListener('click',()=>chooseHiddenGame('number'));
+$('race-game-choice').addEventListener('click',()=>chooseHiddenGame('race'));
 $('signal-game-close').addEventListener('click',()=>signalGame.close());
-signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();stopNumberGame();});
+signalGame.addEventListener('close',()=>{document.documentElement.classList.remove('signal-game-open');stopSignalGame();stopNumberGame();stopRaceGame();});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='thermostat-form') return;
   e.preventDefault(); const f=e.target, data=new FormData(f), id=Number(f.dataset.id);
